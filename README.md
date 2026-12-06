@@ -93,6 +93,7 @@ The release binary embeds the compiled frontend and runs it in the system webvie
 - **Status bar** — File type, line/word/char counts, reading time, encoding
 - **In-app changelog** — Help > Changelog shows version history
 - **Themes and settings** — Light, dark, system, five color themes, interface scale, reduced motion, and a single keyboard catalog
+- **Smart quotes** — Enable English curly quotes and apostrophes in Settings → Writing
 
 ## A small planner, when you need one
 
@@ -128,7 +129,7 @@ Quillpane does not bundle or download a PDF engine. Images are read locally thro
 
 | Version | Name | Highlights |
 |---------|------|------------|
-| 0.15.0 | Native runtime upgrade | Wails 3, existing settings and data locations, faster large Markdown previews, first-use diagram loading on Linux and Windows, and safer file switching |
+| 0.15.0 | Native runtime upgrade | Wails 3 with existing data locations, faster large Markdown previews, optional smart quotes, and a working Linux AppImage launcher |
 | 0.14.4 | Safer reloads & updates | External-file change banner, draft-preserving disk reloads, History labels, and verified Windows/Linux update handoff; GitHub-only patch |
 | 0.14.3 | Simple task filters | Inline card search with highlighted matches and compact All/Open/Done pills; GitHub-only patch |
 | 0.14.2 | Smoother task boards | Ubuntu drag/drop and column ordering, contained vertical collapsed headers, clearer category colors and wrapped titles |

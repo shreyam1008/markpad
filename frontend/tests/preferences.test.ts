@@ -33,6 +33,7 @@ describe("preferences", () => {
         textSize: -3,
         lineSpacing: "huge",
         readingWidth: "tiny",
+        smartQuotes: "yes",
         reducedMotion: "yes",
       }),
     ).toEqual({
@@ -44,7 +45,11 @@ describe("preferences", () => {
 
   test("migrates the legacy zoom keys once", () => {
     const oldStorage = storage({ "markpad-ui-zoom": "1.2", "markpad-text-zoom": "18" });
-    expect(loadPreferences(oldStorage)).toMatchObject({ uiScale: 1.2, textSize: 18 });
+    expect(loadPreferences(oldStorage)).toMatchObject({
+      uiScale: 1.2,
+      textSize: 18,
+      smartQuotes: false,
+    });
   });
 
   test("saves and reloads all appearance and writing choices", () => {
@@ -56,6 +61,7 @@ describe("preferences", () => {
       textSize: 17,
       lineSpacing: "relaxed",
       readingWidth: "focused",
+      smartQuotes: true,
       reducedMotion: true,
     });
     savePreferences(preferences, target);

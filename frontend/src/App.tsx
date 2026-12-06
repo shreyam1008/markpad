@@ -205,6 +205,10 @@ function ModalLayer({
             history keep their existing storage. Large heading-heavy Markdown previews render
             sooner, and diagrams load on demand on Linux and Windows.
           </p>
+          <p>
+            Turn on Smart quotes in Settings → Writing to type curly quotation marks and
+            apostrophes. The Linux AppImage launches again.
+          </p>
         </section>
         <section>
           <h3 className="font-bold">0.14.4 · Safer reloads & updates</h3>
@@ -1295,6 +1299,7 @@ function App() {
               initialContent={state.content}
               viewMode={state.viewMode}
               textSize={preferences.textSize}
+              smartQuotes={preferences.smartQuotes}
               themeKey={`${preferences.palette}-${preferences.themeMode}-${prefersDark}`}
               findOpen={findOpen}
               onCloseFind={() => setFindOpen(false)}
