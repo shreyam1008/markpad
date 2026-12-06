@@ -15,12 +15,12 @@ See [task planning and calendar](docs/tasks-release-design-2026-09.md) for earli
 | Artifact | Bytes |
 |---|---:|
 | Stripped Linux amd64 executable | 18,965,384 |
-| Stripped Windows amd64 executable | 19,384,320 |
-| Stripped Windows arm64 executable | 18,407,424 |
-| Linux and Windows initial JavaScript | 1,360,026 |
+| Stripped Windows amd64 executable | 19,386,880 |
+| Stripped Windows arm64 executable | 18,409,472 |
+| Linux and Windows initial JavaScript | 1,362,249 |
 | Linux and Windows deferred diagram script | 5,606,737 |
 | Linux and Windows CSS | 159,266 |
-| macOS combined JavaScript | 6,947,455 |
+| macOS combined JavaScript | 6,949,794 |
 | macOS CSS | 160,413 |
 
 The published Linux 0.14.4 binary was 17,638,632 bytes; its source-equivalent

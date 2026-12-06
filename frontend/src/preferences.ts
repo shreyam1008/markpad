@@ -11,6 +11,7 @@ export interface Preferences {
   textSize: number;
   lineSpacing: LineSpacing;
   readingWidth: ReadingWidth;
+  smartQuotes: boolean;
   reducedMotion: boolean;
 }
 
@@ -28,6 +29,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   textSize: 14,
   lineSpacing: "comfortable",
   readingWidth: "balanced",
+  smartQuotes: false,
   reducedMotion: false,
 };
 
@@ -66,6 +68,7 @@ export function normalizePreferences(value: unknown): Preferences {
     readingWidth: readingWidths.has(candidate.readingWidth as ReadingWidth)
       ? (candidate.readingWidth as ReadingWidth)
       : DEFAULT_PREFERENCES.readingWidth,
+    smartQuotes: candidate.smartQuotes === true,
     reducedMotion:
       typeof candidate.reducedMotion === "boolean"
         ? candidate.reducedMotion

@@ -101,6 +101,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/markpad-appimage-check"
           cd "$RUNNER_TEMP/markpad-appimage-check"
           "$image" --appimage-extract > /dev/null
+          cmp "$GITHUB_WORKSPACE/dist/markpad" squashfs-root/usr/bin/markpad
           test "$(./squashfs-root/AppRun --version)" = "$version"
       - uses: actions/upload-artifact@v4
         with:
@@ -240,6 +241,8 @@ jobs:
             - The desktop upgrade keeps the existing file formats, user data locations, and WebView origin.
             - Large heading-heavy Markdown renders sooner, and Linux and Windows load the offline diagram renderer on first use.
             - File switching, history, draft writes, and second-instance path handling have been improved.
+            - Enable **Smart quotes** in Settings → Writing for English curly quotes and apostrophes. Thanks to @MadaboutDana for the suggestion (#19).
+            - The Linux AppImage has its launcher again. Thanks to @Torsten-K for reporting the Debian 13 failure (#16).
             - Built with Bun 1.4.5 and Go 1.27.4; no browser engine, Node or Bun bundled.
 
             ## Install
