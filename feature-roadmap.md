@@ -1,8 +1,8 @@
 # Quillpane feature roadmap
 
-Updated for v0.14.2 on 2026-09-14. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
+Updated for the v0.15.0 migration on 2026-12-06. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
 
-## Stable baseline — v0.14.2
+## Desktop baseline — v0.15.0
 
 Quillpane (formerly Markpad) is a local Markdown notepad for individual files:
 
@@ -13,6 +13,7 @@ Quillpane (formerly Markpad) is a local Markdown notepad for individual files:
 - `Ctrl+P` fuzzy navigation, current-file search, synchronized Split scrolling, and a detailed Help tour.
 - A strict semantic design system, custom Wails chrome, system/light/dark modes, five color themes, and one live keyboard catalog.
 - External-change protection, confirmed disk deletion, and ordinary Save As for recovery drafts.
+- Wails 3 with the existing system webview, preferences and plain-file storage.
 
 Data remains plain files. Folder workspaces and their scanner/search/filing commands were removed at the owner's request in 0.13.6. Folder-based ideas below are deferred pending a new product decision.
 
@@ -40,7 +41,7 @@ visible region efficiently; an infinite navigation surface must not allocate an
 infinite document. Measure Windows and Linux memory and input latency before
 selecting a canvas dependency or promising a release date.
 
-This is roadmap work, **not a shipped feature in 0.14.2**. Cloud collaboration,
+This is roadmap work, **not included in 0.15.0**. Cloud collaboration,
 web embeds and a drawing suite are outside the first version.
 
 ## Later — presentation and measured runtime improvements

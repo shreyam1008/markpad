@@ -4,17 +4,62 @@ Quillpane (formerly Markpad) is a local Wails desktop application with three del
 
 ## Desktop boundary
 
-`main.go` starts Wails, embeds the frontend, creates the native menu, and binds the Go application object. `app.go` is the desktop boundary for file dialogs, filesystem operations, external launching, note lifecycle, and conversion between persisted session data and frontend state.
+`main.go` creates the Wails 3 application and its single native window, supplies
+the embedded assets locally, and registers `App` as a Go service. `app.go` owns
+file dialogs, filesystem operations, OS handoff, the note lifecycle, and the
+conversion from persisted session data to frontend state. The Wails close
+hook and application quit policy both use the unsaved-draft guard. The native
+menu and file-open handlers deliver events to the existing React actions.
 
 Platform-specific operations belong at this boundary. Session persistence must not depend on Wails or browser state.
 
-`updates.go` performs an on-demand, timeout-bounded GitHub stable-release check from Help. It sends no document data. Installer downloads are bounded by the release asset size and checked against its SHA-256 digest before the OS installer opens. Linux replaces the current portable executable atomically, or uses system authorization to update the installed binary/package; it does not create another PATH copy. The editor never quits automatically. Store-managed installations keep their store update path. Preview selections and Copy Path use the Wails native clipboard; preview keyboard copy also handles webviews that omit DOM clipboard events.
+## Wails 3 development
+
+Use the [migration guide](https://wails.io/migration/v2-to-v3/) for application
+and service lifecycles, the [bindings guide](https://wails.io/features/bindings/methods/)
+for the TypeScript contract, and the [single-instance guide](https://wails.io/guides/single-instance/)
+for passing file arguments between launches. On Linux use the GTK3 controller
+in the pinned [Wails 3.1.0 release](https://github.com/wailsapp/wails/releases/tag/v3.1.0)
+with WebKitGTK 4.1. This keeps the existing package requirements. A separate
+GTK4/WebKitGTK 6.0 switch needs a distribution and native-dialog check.
+
+```sh
+go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+make bindings WAILS="$(go env GOPATH)/bin/wails3"
+make dev WAILS="$(go env GOPATH)/bin/wails3"
+```
+
+Bindings are checked in so normal Bun builds and the offline packaging path
+can run without the Wails CLI. The CLI generates both the service calls and
+registered event types; the workspace client turns nullable wire collections
+into arrays. `make dev` uses Wails' watcher with the same embedded frontend
+build as `make build`. The release workflow keeps the existing installer
+formats and identifiers.
+
+WebKitGTK and WKWebView open `wails://wails/` explicitly. Both Wails versions
+use `http://wails.localhost/` on Windows. Keep the executable named `markpad`
+(`markpad.exe` on Windows) and the macOS bundle ID: the origin and the native
+WebView profile identity together determine whether saved preferences are
+visible. The legacy session directory still holds drafts and history. Linux
+uses the previous D-Bus lock name outside Snap; the Snap package uses its
+declared session-bus name with the same executable profile name. Windows
+reserves both generations' mutex names and forwards absolute file paths
+through the message window both versions understand.
+
+## Desktop updates
+
+`updates.go` performs an on-demand, timeout-bounded GitHub stable-release check from Help. It sends no document data. Installer downloads are bounded by the release asset size and checked against its SHA-256 digest before installation. A clean session is required; Windows hands the verified setup to a detached wait-for-exit helper, and Linux updates the current portable executable or package with authorization when needed, then restarts the app. Store-managed installations keep their store update path. Preview selections and Copy Path use the Wails native clipboard; preview keyboard copy also handles webviews that omit DOM clipboard events.
 
 ## Session domain
 
 `internal/session` owns open-document metadata, drafts, favorites, recent files, preferences, scroll state, bounded saved-version history, and the content fingerprint last opened or saved for each source file.
 
-Session and draft writes are atomic. Dirty drafts survive ordinary application exit. Explicitly discarding an unsaved document may remove its draft. Normal saves stream-hash the current source and stop on an external modification, deletion, replacement, or unverifiable legacy baseline. Explicit conflict reload preserves the Quillpane draft in history first. Saved-version history is local and is not a version-control or synchronization system.
+Session and draft writes are atomic. Dirty drafts survive ordinary application exit. Explicitly discarding an unsaved document may remove its draft. The active saved source can be checked read-only from the frontend on a bounded interval; this surfaces external modification, deletion, replacement, or an unverifiable legacy baseline without changing the draft. Normal saves still stream-hash the current source and stop before writing. Explicit conflict reload preserves the Quillpane draft and reloaded source in history first. Saved-version history is local and is not a version-control or synchronization system.
+
+Session snapshots share file metadata lookups within one bridge call. Draft
+titles stop scanning at the first usable line. The history timeline decodes
+metadata without retaining each version's body; opening a version tries its
+timestamp filename and falls back to the metadata timestamp for older files.
 
 ## File safety
 
@@ -24,7 +69,12 @@ Session and draft writes are atomic. Dirty drafts survive ordinary application e
 
 `frontend/index.html` is the Bun HTML entry point. React and TypeScript components under `frontend/src` own the browser-side controller. CodeMirror 6 owns incremental source editing and source undo/redo, while `DocumentWorkspace` keeps drafts and persistence authoritative and retains bounded snapshot history for textarea documents. Tailwind provides layout and component styling; handwritten CSS is limited to the editor, rendered Markdown, code blocks, split geometry, and accessibility behavior.
 
-Bun bundles all production dependencies into `frontend/dist`, and Go embeds only that generated directory. All executable code, stylesheets, fonts, and document-rendering resources remain local. Windows defers the embedded classic Mermaid script until a diagram opens. Linux/macOS retain the single-module build for WebKit compatibility. Large plain-text and unhighlighted code previews use newline-aligned blocks with offscreen layout containment; the entire text remains available to selection. Highlight grammars initialize on first use; syntax-limit checks stop without splitting all lines. Word counts, line navigation, and find avoid allocating a string or match array for every line or hit.
+Bun bundles all production dependencies into `frontend/dist`, and Go embeds only that generated directory. All executable code, stylesheets, fonts, and document-rendering resources remain local. Linux and Windows defer the embedded classic Mermaid script until a diagram opens. macOS retains the combined bundle. Each platform has one ES-module entry. Large plain-text and unhighlighted code previews use newline-aligned blocks with offscreen layout containment; the entire text remains available to selection. Highlight grammars initialize on first use; syntax-limit checks stop without splitting all lines. Word counts, line navigation, and find avoid allocating a string or match array for every line or hit.
+
+Heading-heavy Markdown can use smaller Marked inputs separated at top-level
+ATX headings. Documents with potential fences, HTML or reference links stay
+on the whole-document parser. Both paths use the same renderer, sanitization
+and preview containment.
 
 ## Data flow
 

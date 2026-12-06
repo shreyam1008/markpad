@@ -8,24 +8,24 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: APT repository for markpad
-Date: Mon, 14 Sep 2026 06:49:37 +0000
+Date: Sun, 06 Dec 2026 16:45:37 +0000
 MD5Sum:
- 8140cf8aa5f4a8006ea3f99c899dbfa0              467 main/binary-amd64/Packages
- 13e125e7a2cb3e25f7e1fcabb7ea8746              363 main/binary-amd64/Packages.gz
+ 9d3e209ff37e2a157106437aed130cac              467 main/binary-amd64/Packages
+ 38b25cc0818b4d6b287e309118af018b              368 main/binary-amd64/Packages.gz
 SHA256:
- be4f4c31e1c22fd4bc6e445d830c303307fb74155e0c00d5b1f58fb80537d1da              467 main/binary-amd64/Packages
- 86e0665f398ca2740c444a6a8a7c7b4828a2f6ac5b2fb70b115592001c19b5a1              363 main/binary-amd64/Packages.gz
+ c5db5d0453f48ff9b3b78f96e5ad5fb17bf543a4ddcbfaed5b94a10ff3db05a9              467 main/binary-amd64/Packages
+ a9422a9db7830e1625017c5ba62d7d7f01736734c87fb05770efcb73817b4082              368 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQGzBAEBCAAdFiEENbgN3Y03gf03gf4Yju+lBvr4FAkFAmqnmQEACgkQju+lBvr4
-FAlp6wwAs1++3e5OEnt6OukE+pF3+bAIJmtOc6mLkeq7b5h4sciYr3pUZjHb8hHJ
-9shRL7mqrTF3YayMi94OM6FbKAWOmbc9OkpptluSFfVL93fEI0R0pUmC27GBvTAU
-DsF1gxcEHjGpR5N6V1R+J0ux/xNq5JXzXaiWCQbFmx9W9CwxM0I5NDx1/A7RavJd
-RO078ENYiZ+PpVfvthaFfUdjEEATfb/Mu8vYtCrWDCkbB8/OSDM751B5XKEauOkb
-CAV/11HC4kspZsoiGnsH4j0Xtoc+fFtoRdk013M84f84FXKJJGYBft4C9wVBz7YO
-tk6ocBXT73BGaF5hKLJr1dO8Ul5RMX/lYkxsVx4RCzcG22EukbArHfVyDcdcoVLs
-Mrmlko0VZGpKhBbgnnbFLunTQ3DVs8QnZMzUNqtqo30RKDgKt0du6raUTMIMNDQw
-RJfOEB2xRxM1rXDgtBxsQps3VOSp6O6D8JKK6cysJ5VtP9mdbBEKNZKCyLSNC7SC
-3EDNoq4A
-=2nkn
+iQGzBAEBCAAdFiEENbgN3Y03gf03gf4Yju+lBvr4FAkFAmsVkTEACgkQju+lBvr4
+FAlTWQv/YwBZlDWe9NoDl6jQuT+F8HRC/oaLIsSUy7a0EZZN18+sOECXay96Ft5D
+rn+esy+wxnQxaCel0GQo/tc9cR6ReFu46yBR9HhzM2A7dd/STJ+qDXwu/71g0iiC
+Fo8BUt7oqXLcF66b2utLv1a1sLidG8ukhGOw/qUfxbWjp2o8z9dua862i0L+vfyu
+JdEPFSOwFT3e9sggbRmeNxjSXiSf8H9OUUT5Oie9hX7jVHeJscD3vgak4ARIF1qu
+hLI+iCPDAufBAZT4yCj2kkI6umeMGcQaXorBqf64vrRKvHIhadArGGUGpqYnUp6E
+BaAh/tHTaWOpvg02iLeB722sOWfSG+shEVxtVWn8fhl0e6XAwOTZRFCSAaQSzAy1
+qgQ+ocSIQhrQxQOnEGPtBP9KBo4r/2ovIWlXafo+MXz4gl5uiKRRMPrvJxn38M9w
+AXNeYWKM59Ud0EoSNdCn6n2ArIf12T+nlNdjOVh00MjnRgphzqgcHmTQGzka+VaC
+Rr8sYDzy
+=mWOU
 -----END PGP SIGNATURE-----

@@ -1,22 +1,24 @@
 # Quillpane
 
-> Quillpane (formerly Markpad) is a tiny native Go/Wails Markdown notepad and
-> local file viewer for Linux, Windows, and macOS. Optional task boards use Markdown files.
+> Quillpane (formerly Markpad) is a free offline Markdown editor for Windows,
+> Linux, and macOS. It has live split preview, draft recovery, and portable
+> task boards stored in Markdown files.
 
 Canonical site: https://quillpane.shreyam1008.com.np/
 Repository: https://github.com/shreyam1008/markpad
-Current stable release: v0.14.2
+Website downloads: v0.15.0
 Maintainer: Shreyam Adhikari — https://shreyam1008.com.np/
 
 ## Public documentation
 
 - [Screenshot tour](https://quillpane.shreyam1008.com.np/#screenshots): real notes, Split, task board and calendar captures.
+- [Markdown editor for Windows](https://quillpane.shreyam1008.com.np/markdown-editor-windows/): installer, sample file, and live preview quick start.
+- [Markdown task board](https://quillpane.shreyam1008.com.np/markdown-task-board/): downloadable template, workflow columns, list, and calendar.
 - [Demo](https://quillpane.shreyam1008.com.np/demo.md): a two-minute walkthrough with downloadable sample files.
 - [Tasks](https://quillpane.shreyam1008.com.np/tasks.md): optional planning in ordinary Markdown files.
 - [Roadmap](https://quillpane.shreyam1008.com.np/feature-roadmap.md): an infinite canvas board is next; not yet available.
 - [Architecture](https://quillpane.shreyam1008.com.np/architecture.md): native shell, embedded frontend, and local storage boundaries.
 - [Behavior](https://quillpane.shreyam1008.com.np/behavior.md): file handling, editing, previews, search, history, and safety behavior.
-- [Launch guide](https://quillpane.shreyam1008.com.np/launch.md): installation and first-run guidance.
 - [Packaging](https://quillpane.shreyam1008.com.np/packaging.md): release artifacts and distribution status.
 - [Agent Skills index](https://quillpane.shreyam1008.com.np/.well-known/agent-skills/index.json): machine-readable documentation skill metadata.
 - [API catalog](https://quillpane.shreyam1008.com.np/.well-known/api-catalog): RFC 9727-style linkset for the public documentation surface.
