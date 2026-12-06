@@ -42,11 +42,11 @@ scoop bucket add shreyam https://github.com/shreyam1008/scoop-bucket
 scoop install shreyam/quillpane
 ```
 
-The official WinGet update is under review; it is not advertised as available until Microsoft publishes it.
+The WinGet package ID is `ShreyamAdhikari.Markpad`. See the [0.15.0 update](https://github.com/microsoft/winget-pkgs/pull/498606) for its review status.
 
 ### macOS
 
-Download `Markpad.dmg` from [Releases](https://github.com/shreyam1008/markpad/releases). Open, drag to Applications. The app displays as Quillpane while the legacy artifact name remains stable.
+On Apple silicon, download `Markpad.dmg` from [Releases](https://github.com/shreyam1008/markpad/releases), open it, and drag the app to Applications. The app displays as Quillpane.
 
 ### Build from source
 
