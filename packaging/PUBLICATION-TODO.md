@@ -2,20 +2,45 @@
 
 Updated: 2026-12-06. Existing logo and compatibility identifiers stay unchanged.
 
-## Local release candidate: 0.15.0
+## Current release: 0.15.0
 
-Linux and Windows executable upgrades from published 0.14.4 were tested
-with isolated profiles. The Debian package installs and removes, the
-AppImage launches, and the strict Snap renders Markdown and delivers a
-second-instance file open in an Ubuntu guest. Windows setup and MSIX were
-built, and the MSIX manifest and executable were checked with MakeAppx.
-Native macOS testing, including Finder open and the installer, remains
-outstanding. Packaged Windows and Snap upgrades still need a test.
+Source: `c7d81d81458e024f22c07217eae75fe204454b88`, [PR #20](https://github.com/shreyam1008/markpad/pull/20).
+[Release run 47674035061](https://github.com/shreyam1008/markpad/actions/runs/47674035061)
+passed the platform builds and signed APT/site deployment. All ten published
+assets matched GitHub's SHA-256 digests and the workflow artifacts.
 
-The website-only candidate uses published 0.14.2 downloads and the existing
-signed APT tree. Source for the 0.15.0 website is paired with that release's
-download versions. This candidate has no public tag, deployment, or store
-submission. The prior channel records below describe those releases.
+| Channel | Verified state on 6 December 2026 |
+|---|---|
+| GitHub | [**0.15.0 published**](https://github.com/shreyam1008/markpad/releases/tag/v0.15.0), Linux x64, Windows x64, Apple silicon macOS, and Snap assets |
+| Website / signed APT | [**0.15.0 live**](https://quillpane.shreyam1008.com.np/); the Windows guide, task-board guide, and sample files are live. Anonymous HTTPS install/removal passed, and the authenticated `.deb` matches GitHub |
+| Scoop | [**0.15.0 live**](https://github.com/shreyam1008/scoop-bucket/pull/8), merge `622e20c`; [Windows install, uninstall, version, and autoupdate checks passed](https://github.com/shreyam1008/scoop-bucket/actions/runs/47675317855) |
+| WinGet | [**0.15.0 submitted**](https://github.com/microsoft/winget-pkgs/pull/498606) with the verified NSIS hash and unchanged package ID. The catalog still contains 0.14.4 pending upstream review |
+| Microsoft Store | [**0.14.2.0 live**](https://apps.microsoft.com/detail/9MZDJLQ6V8L3) for x64 in the public India catalog. The verified 0.15.0.0 MSIX awaits [Partner Center sign-in](https://partner.microsoft.com/en-us/dashboard/products/9MZDJLQ6V8L3/overview) and submission |
+| Snap Store | **0.13.4 candidate, revision 1**; stable is empty. The 0.15.0 Snap is downloadable from GitHub. Store upload awaits the owner's `SNAPCRAFT_STORE_CREDENTIALS` setup |
+| Flathub | **Unpublished**. Platform acceptance and a human-authored submission remain separate from the 0.15.0 release |
+| AlternativeTo | [**Listing live**](https://alternativeto.net/software/quillpane/about/) with the notes and task-board description and links to the canonical site, GitHub, and Microsoft Store |
+
+The published AppImage passed normal FUSE mounting and relative Markdown
+opening as a non-root user on Debian 13. The published 0.14.4 image reproduced
+the missing-launcher error. The Debian package upgraded from 0.14.4 and removed
+cleanly. The published Snap upgraded from 0.14.4 to 0.15.0 in an offline Ubuntu
+guest. It preserved a saved note and its unsaved draft, ran under strict
+confinement, received a relative file from a second launch, and removed cleanly.
+The released Windows executable passed profile restore, rollback,
+native menus, file dialog, and mixed-version file handoff in Windows 11.
+NSIS and MSIX contain the same executable. The macOS DMG and ZIP contain the
+same arm64 bundle. Windows installer upgrades, installed MSIX behavior, and
+macOS Finder launch and GUI upgrades remain unverified.
+
+Native Linux testing on the released binary confirmed smart typing, default-off
+behavior, verbatim Markdown code and paste, save, and preference persistence.
+Both reporters are credited in commit trailers, PR #20, and the release notes.
+
+Release executable sizes: Linux 18,965,544 B, Windows 19,386,880 B, macOS
+17,717,074 B. The Windows Setup SHA-256 is
+`52683c25b2043f0605caa1fc9eb54945aaf9959b8c4edac2fa75717c06bb01cc`;
+the Store MSIX is `e072d7b1c5da1378751fb98e54017750c47d9ff669e184e07b93960aaf6a977c`;
+the Snap is `0d8ebc3058a153146e5546f9cfb07d05ed21033e6226e83f804fc27bc4dff78f`.
 
 ## GitHub-only patch: 0.14.4
 
