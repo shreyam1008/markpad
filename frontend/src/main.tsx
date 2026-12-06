@@ -9,6 +9,11 @@ import "./styles.css";
 
 applyPreferencesToDocument(initialPreferences);
 
+if (location.protocol === "wails:" || location.hostname === "wails.localhost") {
+  const { installDesktopBridge } = await import("./wails3");
+  installDesktopBridge();
+}
+
 void window.runtime
   ?.Environment?.()
   .then(({ platform }) => {

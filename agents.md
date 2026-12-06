@@ -4,7 +4,7 @@
 
 ## Product identity
 
-Quillpane (formerly Markpad) is a small, native, local-first Markdown notepad built with Go, Wails v2, and the operating-system webview. It should feel immediate like a traditional notepad while providing live Markdown preview, recovery drafts, saved-version history, fast file navigation, and synchronized split reading.
+Quillpane (formerly Markpad) is a small, native, local-first Markdown notepad built with Go, Wails 3, and the operating-system webview. It should feel immediate like a traditional notepad while providing live Markdown preview, recovery drafts, saved-version history, fast file navigation, and synchronized split reading.
 
 Plain files remain the source of truth. Quillpane has no account, cloud service, telemetry, sync engine, or runtime network dependency.
 
@@ -29,9 +29,9 @@ Read `BUNDLE_BUDGET.md` before adding a dependency or allocation-heavy feature.
 
 | Layer | Technology |
 |---|---|
-| Desktop | Go 1.27.1+, Wails v2, native menus/dialogs, OS webview |
+| Desktop | Go 1.27.4+, Wails 3.1.0, native menus/dialogs, OS webview |
 | Frontend | React 19, strict TypeScript, HTML entry point |
-| Build and tests | Bun 1.4.2, Bun bundler/test runner, TypeScript |
+| Build and tests | Bun 1.4.5, Bun bundler/test runner, TypeScript |
 | Styling | Tailwind CSS 4 plus focused CSS in `frontend/src/styles.css` |
 | Markdown | Marked, DOMPurify, highlight.js |
 | Icons | Statically imported Lucide icon nodes |
@@ -50,6 +50,7 @@ internal/session/               Session, draft, history, and atomic file persist
 frontend/
   index.html                    Bun HTML entry point
   build.ts                      Typed, minified production bundle
+  bindings/                     Wails-generated TypeScript service and event contracts
   src/App.tsx                   Application orchestration and desktop commands
   src/commands.ts               Reusable fuzzy matcher/command registry
   src/components/               Sidebar, palette, editor workspace, history, icons
@@ -140,10 +141,15 @@ make build          # stripped production Linux binary
 The canonical Go suite is:
 
 ```sh
-go test -tags production,webkit2_41 . ./internal/... ./tests
+go test -tags production,gtk3 . ./internal/... ./tests
 ```
 
 This intentionally excludes ignored local experiments such as `ports/` while covering the root backend, session packages, and integration tests.
+
+Regenerate the checked-in bindings with `make bindings` after changing the
+bound Go methods, their models, or event registration. See
+[`docs/architecture.md`](docs/architecture.md#wails-3-development) for the CLI
+pin and WebView upgrade contracts.
 
 Before committing:
 
@@ -163,7 +169,7 @@ Before committing:
 ## Release process
 
 1. Synchronize `X.Y.Z` in `main.go`, `frontend/package.json`, `snap/snapcraft.yaml`, `packaging/macos/Info.plist`, AppStream metadata, the website schema, About/Changelog UI, README, and TODO/roadmap.
-2. Ensure every CI/release job installs Bun 1.4.2, runs `bun install --frozen-lockfile`, and builds `frontend/dist` before any Go command that compiles `frontend_assets.go`.
+2. Ensure every CI/release job installs the pinned Bun version, runs `bun install --frozen-lockfile`, and builds `frontend/dist` before any Go command that compiles `frontend_assets.go`.
 3. Run `make setup`, `make check`, `git diff --check`, and relevant native smoke tests from clean state.
 4. Confirm Windows `.ico` resources/installer icon and macOS `.icns` bundle icon are present.
 5. Complete local checks and `python packaging/check-release-version.py`, then commit the exact release source.
@@ -195,6 +201,7 @@ simultaneous publication or silently leaving an old store release behind.
 
 | Version | Highlights |
 |---|---|
+| 0.15.0 | Wails 3, the same user data locations, and measured preview, draft and history improvements |
 | 0.13.3 | Public Quillpane name and canonical custom domain with Markpad compatibility anchors preserved |
 | 0.13.2 | Platform-aware Linux chrome without the duplicate GTK menu, with a subtle frame and sharper controls |
 | 0.13.1 | WebKitGTK-safe production bundle and native rendered-window release smoke test |

@@ -1,5 +1,5 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- command palettes use the ARIA combobox/listbox pattern rather than native select semantics. */
-import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import { fuzzyMatch, rankPaletteFiles } from "../commands";
 import type { NoteInfo } from "../workspace/types";
@@ -32,7 +32,6 @@ interface Result {
 }
 
 interface Props {
-  open: boolean;
   scope: PaletteScope;
   notes: NoteInfo[];
   activeId: string;
@@ -58,31 +57,20 @@ function Highlight({ value, indices }: { value: string; indices: number[] }) {
   );
 }
 
-export function CommandPalette({
-  open,
-  scope,
-  notes,
-  activeId,
-  actions,
-  onClose,
-  onActivate,
-}: Props) {
+export function CommandPalette({ scope, notes, activeId, actions, onClose, onActivate }: Props) {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState(0);
-  const deferredQuery = useDeferredValue(query);
   const input = useRef<HTMLInputElement>(null);
 
   const results = useMemo(() => {
-    if (!open) return [];
-    const commandPrefix = deferredQuery.trimStart().startsWith(">");
+    const commandPrefix = query.trimStart().startsWith(">");
     const actionsOnly = scope === "actions" || commandPrefix;
     const filesOnly = scope === "files";
-    const term = (commandPrefix ? deferredQuery.trimStart().slice(1) : deferredQuery).trim();
+    const term = (commandPrefix ? query.trimStart().slice(1) : query).trim();
     const files: Result[] = actionsOnly
       ? []
       : rankPaletteFiles(term, notes, activeId).map((file) => ({
           ...file,
-          taskBoard: notes.find((note) => note.id === file.noteId)?.taskBoard,
           shortcut: "",
           kind: "file",
           run: () => onActivate(file.noteId),
@@ -113,25 +101,27 @@ export function CommandPalette({
           })
           .sort((a, b) => b.score - a.score);
     return [...files.slice(0, 60), ...commands.slice(0, 20)];
-  }, [actions, activeId, deferredQuery, notes, onActivate, open, scope]);
+  }, [actions, activeId, query, notes, onActivate, scope]);
 
   useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setSelection(0);
     const frame = requestAnimationFrame(() => input.current?.focus());
     return () => cancelAnimationFrame(frame);
-  }, [open, scope]);
+  }, []);
 
   useEffect(() => {
-    if (!open || !results[selection]) return;
+    if (!results[selection]) return;
     const frame = requestAnimationFrame(() => {
       document.getElementById(`command-result-${selection}`)?.scrollIntoView({ block: "nearest" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, results, selection]);
+  }, [results, selection]);
 
-  if (!open) return null;
+  const searchLabel =
+    scope === "files"
+      ? "Search open files"
+      : scope === "actions"
+        ? "Search actions"
+        : "Search files and actions";
 
   const run = async (result: Result) => {
     onClose();
@@ -153,13 +143,8 @@ export function CommandPalette({
           <input
             ref={input}
             className="command-input"
-            placeholder={
-              scope === "files"
-                ? "Search open files"
-                : scope === "actions"
-                  ? "Search actions"
-                  : "Search files and actions"
-            }
+            placeholder={searchLabel}
+            aria-label={searchLabel}
             value={query}
             role="combobox"
             aria-autocomplete="list"

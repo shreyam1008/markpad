@@ -1,3 +1,4 @@
+import type { SessionState as BoundSessionState } from "../../bindings/markpad/models";
 import { PRODUCT_NAME } from "../brand";
 import type {
   DraftFormat,
@@ -16,13 +17,21 @@ function api(): MarkpadAPI {
   return bound;
 }
 
+function sessionState(state: BoundSessionState): SessionState {
+  return {
+    activeId: state.activeId,
+    notes: state.notes ?? [],
+    favorites: state.favorites ?? [],
+    recents: state.recents ?? [],
+  };
+}
+
 export const client = {
   checkForUpdates: () => api().CheckForUpdates(),
   downloadAndOpenUpdate: () => api().DownloadAndOpenUpdate(),
   checkExternalChange: (id: string): Promise<SaveConflictInfo | null> =>
     api().CheckExternalChange(id),
-  session: (): Promise<SessionState> => api().GetSession(),
-  activeContent: (): Promise<string> => api().GetActiveContent(),
+  session: (): Promise<SessionState> => api().GetSession().then(sessionState),
   content: (id: string): Promise<string> => api().GetNoteContent(id),
   activate: (id: string): Promise<void> => api().SetActive(id),
   setView: (id: string, mode: ViewMode): Promise<void> => api().SetViewMode(id, mode),
@@ -30,31 +39,39 @@ export const client = {
     // WebViews report fractional scroll pixels at non-default display scales;
     // the Go boundary stores integer positions.
     api().UpdateReadPosition(id, Math.round(editor), Math.round(viewer), Math.round(cursor)),
-  create: (format: DraftFormat): Promise<SessionState> => api().NewNoteOfType(format),
+  create: (format: DraftFormat): Promise<SessionState> =>
+    api().NewNoteOfType(format).then(sessionState),
   updateDraft: (id: string, content: string, dirty: boolean): Promise<void> =>
     api().UpdateContent(id, content, dirty),
   markDirty: (id: string): Promise<void> => api().MarkDirty(id),
   revert: (id: string, content: string, dirty: boolean): Promise<SessionState> =>
-    api().RevertContent(id, content, dirty),
-  save: (content: string, overwrite = false): Promise<SaveResult> =>
-    api().SaveActive(content, overwrite),
+    api().RevertContent(id, content, dirty).then(sessionState),
+  save: async (content: string, overwrite = false): Promise<SaveResult> => {
+    const result = await api().SaveActive(content, overwrite);
+    return { session: sessionState(result.session), conflict: result.conflict ?? undefined };
+  },
   reloadSource: (markpadContent: string): Promise<SessionState> =>
-    api().ReloadActiveFromDisk(markpadContent),
-  saveAs: (content: string): Promise<SessionState> => api().SaveAsDialog(content),
-  rename: (id: string, name: string): Promise<SessionState> => api().RenameNote(id, name),
-  open: (): Promise<SessionState> => api().OpenFileDialog(),
-  openDropped: (path: string): Promise<SessionState> => api().OpenDroppedFile(path),
-  history: (id: string): Promise<HistoryEntry[]> => api().GetHistory(id),
+    api().ReloadActiveFromDisk(markpadContent).then(sessionState),
+  saveAs: (content: string): Promise<SessionState> =>
+    api().SaveAsDialog(content).then(sessionState),
+  rename: (id: string, name: string): Promise<SessionState> =>
+    api().RenameNote(id, name).then(sessionState),
+  open: (): Promise<SessionState> => api().OpenFileDialog().then(sessionState),
+  openDropped: (path: string): Promise<SessionState> =>
+    api().OpenDroppedFile(path).then(sessionState),
+  history: async (id: string): Promise<HistoryEntry[]> => (await api().GetHistory(id)) ?? [],
   historyContent: (id: string, timestamp: string): Promise<string> =>
     api().GetHistoryContent(id, timestamp),
   restore: (id: string, timestamp: string): Promise<SessionState> =>
-    api().RestoreVersion(id, timestamp),
-  toggleStar: (id: string): Promise<SessionState> => api().ToggleStar(id),
-  openPath: (path: string): Promise<SessionState> => api().OpenPathFromBookmark(path),
-  close: (id: string): Promise<SessionState> => api().CloseNote(id),
-  discard: (id: string): Promise<SessionState> => api().DiscardNote(id),
-  removeRecent: (path: string): Promise<SessionState> => api().RemoveRecent(path),
-  deleteDraft: (id: string): Promise<SessionState> => api().DeleteNote(id),
+    api().RestoreVersion(id, timestamp).then(sessionState),
+  toggleStar: (id: string): Promise<SessionState> => api().ToggleStar(id).then(sessionState),
+  openPath: (path: string): Promise<SessionState> =>
+    api().OpenPathFromBookmark(path).then(sessionState),
+  close: (id: string): Promise<SessionState> => api().CloseNote(id).then(sessionState),
+  discard: (id: string): Promise<SessionState> => api().DiscardNote(id).then(sessionState),
+  removeRecent: (path: string): Promise<SessionState> =>
+    api().RemoveRecent(path).then(sessionState),
+  deleteDraft: (id: string): Promise<SessionState> => api().DeleteNote(id).then(sessionState),
   fileInfo: (id: string): Promise<FileInfo> => api().GetFileInfo(id),
   openFolder: (path: string): Promise<void> => api().OpenContainingFolder(path),
   storagePath: (): Promise<string> => api().GetStoragePath(),
@@ -63,7 +80,7 @@ export const client = {
     api().ReadMarkdownAsset(markdownPath, source),
   openURL: (url: string): Promise<void> => api().OpenURL(url),
   openExternal: (path: string): Promise<void> => api().OpenExternalPath(path),
-  reorder: (ids: string[]): Promise<SessionState> => api().ReorderNotes(ids),
-  deleteFile: (path: string): Promise<SessionState> => api().DeleteFile(path),
+  reorder: (ids: string[]): Promise<SessionState> => api().ReorderNotes(ids).then(sessionState),
+  deleteFile: (path: string): Promise<SessionState> => api().DeleteFile(path).then(sessionState),
   quitWithoutSaving: (): Promise<void> => api().QuitWithoutSaving(),
 };

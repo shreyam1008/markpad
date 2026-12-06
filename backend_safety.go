@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"markpad/internal/brand"
+	"markpad/internal/session"
 )
 
 const (
@@ -18,19 +19,7 @@ const (
 )
 
 func canonicalPath(path string) string {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return ""
-	}
-
-	abs, err := filepath.Abs(path)
-	if err == nil {
-		path = abs
-	}
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		path = resolved
-	}
-	return filepath.Clean(path)
+	return session.CanonicalPath(strings.TrimSpace(path))
 }
 
 func readOpenFile(path string) ([]byte, error) {

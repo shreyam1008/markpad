@@ -48,7 +48,7 @@ func TestRebrandPreservesDurableIdentities(t *testing.T) {
 	}{
 		{"go.mod", []string{"module markpad\n"}},
 		{"Makefile", []string{"APP := markpad"}},
-		{"wails.json", []string{"\"name\": \"markpad\"", "\"outputfilename\": \"markpad\""}},
+		{"Makefile", []string{"APP := markpad", `-o $(DIST)/$(APP)`}},
 		{"install.sh", []string{
 			"REPO=\"shreyam1008/markpad\"",
 			"releases/download/$TAG/markpad",

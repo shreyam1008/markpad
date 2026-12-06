@@ -111,7 +111,8 @@ export function availableViews(type: FileType): ViewMode[] {
 export function defaultView(note?: NoteInfo): ViewMode {
   if (!note) return "markdown";
   const supported = availableViews(fileType(note.path, note.kind));
-  if (note.viewMode && supported.includes(note.viewMode)) return note.viewMode;
+  const saved = supported.find((mode) => mode === note.viewMode);
+  if (saved) return saved;
   if (!note.path && supported.includes("markdown")) return "markdown";
   return supported.includes("viewer") ? "viewer" : supported[0];
 }

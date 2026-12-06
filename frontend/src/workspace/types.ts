@@ -1,28 +1,22 @@
+import type { Events } from "@wailsio/runtime";
+
+import type {
+  FileInfoResult,
+  NoteInfo as BoundNoteInfo,
+  RecentInfo,
+  SaveConflictInfo,
+} from "../../bindings/markpad/models";
+
+export type { HistoryEntry } from "../../bindings/markpad/internal/session/models";
+export type { RecentInfo, SaveConflictInfo, UpdateInfo } from "../../bindings/markpad/models";
+
 export type ViewMode = "markdown" | "split" | "viewer";
 export type DraftFormat = "md" | "txt" | "json" | "yaml";
 export type FileType = "md" | "text" | "code" | "pdf" | "image" | "ebook" | "office" | "archive";
 
-export interface NoteInfo {
-  taskBoard?: boolean;
-  id: string;
-  title: string;
-  path: string;
-  dirty: boolean;
-  star: boolean;
-  kind: string;
-  viewMode: ViewMode | "";
-  size: number;
-  scrollTop: number;
-  viewTop: number;
-  cursor: number;
-}
-
-export interface RecentInfo {
-  path: string;
-  title: string;
-  kind: string;
-  missing: boolean;
-}
+// Older browser fixtures may not include the task-board badge.
+export type NoteInfo = Omit<BoundNoteInfo, "taskBoard"> & { taskBoard?: boolean };
+export type FileInfo = FileInfoResult;
 
 export interface SessionState {
   activeId: string;
@@ -31,37 +25,9 @@ export interface SessionState {
   recents: RecentInfo[];
 }
 
-export type SaveConflictKind = "modified" | "deleted" | "replaced" | "unverified";
-
-export interface SaveConflictInfo {
-  kind: SaveConflictKind;
-  path: string;
-  modified: string;
-}
-
 export interface SaveResult {
   session: SessionState;
   conflict?: SaveConflictInfo;
-}
-
-export interface HistoryEntry {
-  timestamp: string;
-  source: string;
-  bytes: number;
-  lines: number;
-  preview: string;
-  timeAgo: string;
-}
-
-export interface FileInfo {
-  name: string;
-  path: string;
-  folder: string;
-  size: number;
-  kind: string;
-  label: string;
-  modified: string;
-  readOnly: boolean;
 }
 
 export interface OutlineItem {
@@ -78,70 +44,33 @@ export interface EditorStats {
   readMinutes: number;
 }
 
-export interface MarkpadAPI {
-  CheckForUpdates(): Promise<UpdateInfo>;
-  DownloadAndOpenUpdate(): Promise<string>;
-  CheckExternalChange(id: string): Promise<SaveConflictInfo | null>;
-  GetSession(): Promise<SessionState>;
-  GetActiveContent(): Promise<string>;
-  GetNoteContent(id: string): Promise<string>;
-  SetActive(id: string): Promise<void>;
-  SetViewMode(id: string, mode: ViewMode): Promise<void>;
-  UpdateReadPosition(id: string, scrollTop: number, viewTop: number, cursor: number): Promise<void>;
-  NewNoteOfType(format: DraftFormat): Promise<SessionState>;
-  UpdateContent(id: string, content: string, dirty: boolean): Promise<void>;
-  MarkDirty(id: string): Promise<void>;
-  RevertContent(id: string, content: string, dirty: boolean): Promise<SessionState>;
-  SaveActive(content: string, overwrite: boolean): Promise<SaveResult>;
-  ReloadActiveFromDisk(markpadContent: string): Promise<SessionState>;
-  SaveAsDialog(content: string): Promise<SessionState>;
-  RenameNote(id: string, name: string): Promise<SessionState>;
-  OpenFileDialog(): Promise<SessionState>;
-  OpenDroppedFile(path: string): Promise<SessionState>;
-  GetHistory(id: string): Promise<HistoryEntry[]>;
-  GetHistoryContent(id: string, timestamp: string): Promise<string>;
-  RestoreVersion(id: string, timestamp: string): Promise<SessionState>;
-  ToggleStar(id: string): Promise<SessionState>;
-  OpenPathFromBookmark(path: string): Promise<SessionState>;
-  CloseNote(id: string): Promise<SessionState>;
-  DiscardNote(id: string): Promise<SessionState>;
-  RemoveRecent(path: string): Promise<SessionState>;
-  DeleteNote(id: string): Promise<SessionState>;
-  GetFileInfo(id: string): Promise<FileInfo>;
-  OpenContainingFolder(path: string): Promise<void>;
-  GetStoragePath(): Promise<string>;
-  ReadFileBase64(path: string): Promise<string>;
-  ReadMarkdownAsset(markdownPath: string, source: string): Promise<string>;
-  OpenURL(url: string): Promise<void>;
-  OpenExternalPath(path: string): Promise<void>;
-  ReorderNotes(ids: string[]): Promise<SessionState>;
-  DeleteFile(path: string): Promise<SessionState>;
-  QuitWithoutSaving(): Promise<void>;
-}
+type AppBindings = typeof import("../../bindings/markpad/app");
+
+// Workspace code awaits results. Browser test doubles do not need to implement
+// the native binding's cancellation API.
+export type MarkpadAPI = {
+  [Method in keyof AppBindings]: (
+    ...args: Parameters<AppBindings[Method]>
+  ) => Promise<Awaited<ReturnType<AppBindings[Method]>>>;
+};
 
 export interface MarkpadRuntime {
   ClipboardSetText?(text: string): Promise<boolean>;
   Environment?(): Promise<{ platform?: string }>;
-  EventsOn(name: string, callback: (...args: unknown[]) => void): () => void;
+  EventsOn<Name extends keyof Events.CustomEvents>(
+    name: Name,
+    callback: (data: Events.CustomEvents[Name]) => void,
+  ): () => void;
+  EventsEmit?(name: string): Promise<boolean>;
   OnFileDrop(
     callback: (x: number, y: number, paths: string[]) => void,
     useDropTarget: boolean,
   ): void;
+  OnFileDropOff?(): void;
   WindowIsMaximised?(): Promise<boolean>;
   WindowMinimise?(): void;
   WindowToggleMaximise?(): void;
   Quit?(): void;
-}
-
-export interface UpdateInfo {
-  current: string;
-  latest: string;
-  available: boolean;
-  url: string;
-  asset: string;
-  digest: string;
-  size: number;
-  managed: string;
 }
 
 declare global {

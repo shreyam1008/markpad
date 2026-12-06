@@ -28,10 +28,8 @@ export function UpdateCheck({ onBeforeInstall }: { onBeforeInstall?(): Promise<v
 
   useEffect(
     () =>
-      window.runtime?.EventsOn("update:progress", (value) => {
-        if (!value || typeof value !== "object") return;
-
-        const update = value as { phase?: unknown; percent?: unknown };
+      window.runtime?.EventsOn("update:progress", (update) => {
+        if (!update) return;
 
         if (typeof update.percent === "number")
           setProgress(Math.max(0, Math.min(100, update.percent)));

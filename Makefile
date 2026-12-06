@@ -1,16 +1,19 @@
 GO ?= go
 GOFMT ?= gofmt
-WAILS ?= $(HOME)/go/bin/wails
+WAILS ?= wails3
 BUN ?= bun
 APP := markpad
 DIST := dist
-TAGS := production,webkit2_41
+TAGS := production,gtk3
 FRONTEND := frontend
 
-.PHONY: setup frontend-build run dev build test test-core lint fmt fmt-check check clean check-assets check-size
+.PHONY: setup bindings frontend-build run dev build test test-core lint fmt fmt-check check clean check-assets check-size
 
 setup:
 	cd $(FRONTEND) && $(BUN) install --frozen-lockfile
+
+bindings:
+	$(WAILS) generate bindings -ts -i -f '-tags gtk3' .
 
 frontend-build:
 	@test -d $(FRONTEND)/node_modules || (echo "frontend dependencies missing; run 'make setup'" && exit 1)
@@ -21,7 +24,7 @@ run: frontend-build
 	$(GO) build -tags $(TAGS) -o $(DIST)/$(APP) . && ./$(DIST)/$(APP)
 
 dev:
-	$(WAILS) dev
+	$(WAILS) dev -config packaging/wails-dev.yml
 
 build: frontend-build
 	mkdir -p $(DIST)

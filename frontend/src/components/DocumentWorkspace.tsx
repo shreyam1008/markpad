@@ -503,20 +503,22 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           const conflict = await client.checkExternalChange(note.id);
           if (!active) return;
           if (!conflict) {
-            externalChangeKey.current = "";
-            setExternalChange(undefined);
-            setExternalChangeHidden(false);
-            setExternalChangeError("");
+            if (externalChangeKey.current) {
+              externalChangeKey.current = "";
+              setExternalChange(undefined);
+              setExternalChangeHidden(false);
+              setExternalChangeError("");
+            }
             return;
           }
           const key = `${conflict.kind}\0${conflict.path}\0${conflict.modified}`;
           if (externalChangeKey.current !== key) {
             externalChangeKey.current = key;
+            setExternalChange(conflict);
             setExternalChangeHidden(false);
             setExternalChangeError("");
             onStatus("File changed outside Quillpane");
           }
-          setExternalChange(conflict);
         } catch {
           // A transient read or permission error must not interrupt editing;
           // Save still presents the authoritative conflict when needed.

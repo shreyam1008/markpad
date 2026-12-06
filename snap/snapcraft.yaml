@@ -25,6 +25,7 @@ apps:
   quillpane:
     command: bin/markpad
     extensions: [gnome]
+    slots: [quillpane-session]
     plugs:
       - home
       - network
@@ -34,6 +35,13 @@ apps:
       - x11
       - opengl
       - browser-support
+
+slots:
+  quillpane-session:
+    interface: dbus
+    bus: session
+    # The GTK application and Wails single-instance name use this namespace.
+    name: io.github.markpad
 
 parts:
   quillpane:
@@ -56,27 +64,29 @@ parts:
       test -n "$version"
       craftctl set version="$version"
       # The Go Snap channels can lag upstream. Pin the same verified compiler as CI.
-      GO_VERSION="1.27.1"
+      GO_VERSION="1.27.4"
       GO_ARCHIVE="$CRAFT_PART_BUILD/go-linux-amd64.tar.gz"
       curl --fail --location --retry 3 --output "$GO_ARCHIVE" \
         "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
-      echo "63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445  $GO_ARCHIVE" | sha256sum --check --strict
+      echo "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  $GO_ARCHIVE" | sha256sum --check --strict
       mkdir -p "$CRAFT_PART_BUILD/toolchain"
       tar -xzf "$GO_ARCHIVE" -C "$CRAFT_PART_BUILD/toolchain"
       export GOROOT="$CRAFT_PART_BUILD/toolchain/go"
       export PATH="$GOROOT/bin:$PATH"
       export GOTOOLCHAIN=local
+      export GOPATH="$CRAFT_PART_BUILD/.gopath"
+      export GOCACHE="$CRAFT_PART_BUILD/.gocache"
       go version
-      BUN_VERSION="1.4.2"
+      BUN_VERSION="1.4.5"
       BUN_ARCHIVE="$CRAFT_PART_BUILD/bun-linux-x64.zip"
       curl --fail --location --retry 3 --output "$BUN_ARCHIVE" \
         "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip"
-      echo "36368faef7527875d5ffa52e53cd48021741f2a83eb6208a8dd64068d422a913  $BUN_ARCHIVE" | sha256sum --check --strict
-      unzip -q "$BUN_ARCHIVE" -d "$CRAFT_PART_BUILD"
+      echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  $BUN_ARCHIVE" | sha256sum --check --strict
+      unzip -oq "$BUN_ARCHIVE" -d "$CRAFT_PART_BUILD"
       BUN="$CRAFT_PART_BUILD/bun-linux-x64/bun"
       (cd frontend && "$BUN" install --frozen-lockfile && "$BUN" run build)
       mkdir -p "$CRAFT_PART_INSTALL/bin"
-      go build -tags "production,webkit2_41" -trimpath -ldflags="-s -w" -o "$CRAFT_PART_INSTALL/bin/markpad" .
+      go build -tags "production,gtk3" -trimpath -ldflags="-s -w" -o "$CRAFT_PART_INSTALL/bin/markpad" .
 
   desktop-entry:
     plugin: dump
