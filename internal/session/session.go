@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"markpad/internal/brand"
 )
@@ -218,7 +220,7 @@ func (s *Store) save(sess *Session, skipIdentical bool) error {
 	if skipIdentical && persistedFileMatches(path, string(data)) {
 		return nil
 	}
-	return atomicWrite(path, data, 0o644)
+	return atomicWrite(path, bytes.NewReader(data), 0o644)
 }
 
 func (s *Store) DraftPath(doc *Document) string {
@@ -247,7 +249,7 @@ func (s *Store) WriteDraft(doc *Document, content string) error {
 	if err := os.MkdirAll(s.draft, 0o755); err != nil {
 		return err
 	}
-	if err := atomicWrite(s.DraftPath(doc), []byte(content), 0o644); err != nil {
+	if err := atomicWrite(s.DraftPath(doc), strings.NewReader(content), 0o644); err != nil {
 		return err
 	}
 	doc.TaskBoard = isMarkdownDocument(doc) && isTaskContent(content)
@@ -371,7 +373,7 @@ func (s *Store) saveToDisk(doc *Document, content string, overwrite bool) error 
 	if err := s.WriteDraft(doc, content); err != nil {
 		return err
 	}
-	if err := atomicWrite(doc.Path, []byte(content), mode); err != nil {
+	if err := atomicWrite(doc.Path, strings.NewReader(content), mode); err != nil {
 		return err
 	}
 	now := time.Now()
@@ -605,9 +607,10 @@ func TitleFromContent(content string, path string) string {
 	if path != "" {
 		return filepath.Base(path)
 	}
-	for _, line := range strings.Split(content, "\n") {
+	taskBoard := isTaskContent(content)
+	for line := range strings.SplitSeq(content, "\n") {
 		line = strings.TrimSpace(line)
-		if isTaskContent(content) && strings.HasPrefix(line, "<!-- quillpane:") {
+		if taskBoard && strings.HasPrefix(line, "<!-- quillpane:") {
 			continue
 		}
 		if line == "" {
@@ -746,7 +749,7 @@ func normalizeBookmark(bookmark *Bookmark) {
 	}
 }
 
-func atomicWrite(path string, data []byte, mode os.FileMode) error {
+func atomicWrite(path string, data io.WriterTo, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -758,7 +761,7 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 
-	if _, err := tmp.Write(data); err != nil {
+	if _, err := data.WriteTo(tmp); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -774,28 +777,34 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 
 func truncate(value string, max int) string {
 	if len(value) <= max {
-		return value
+		// A title can outlive the document content it came from.
+		return strings.Clone(value)
 	}
-	return strings.TrimSpace(value[:max-1]) + "..."
+	end := max - 1
+	for end > 0 && !utf8.RuneStart(value[end]) {
+		end--
+	}
+	return strings.TrimSpace(value[:end]) + "..."
 }
 
 func samePath(a string, b string) bool {
 	if a == "" || b == "" {
 		return false
 	}
-	aa, errA := filepath.Abs(a)
-	bb, errB := filepath.Abs(b)
-	if errA == nil {
-		a = aa
+	return a == b || CanonicalPath(a) == CanonicalPath(b)
+}
+
+// CanonicalPath resolves aliases for session lookups. Keep the absolute path
+// when the file is missing (for example, a recent file on an unplugged drive).
+func CanonicalPath(path string) string {
+	if path == "" {
+		return ""
 	}
-	if errB == nil {
-		b = bb
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
 	}
-	if resolved, err := filepath.EvalSymlinks(a); err == nil {
-		a = resolved
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
 	}
-	if resolved, err := filepath.EvalSymlinks(b); err == nil {
-		b = resolved
-	}
-	return filepath.Clean(a) == filepath.Clean(b)
+	return filepath.Clean(path)
 }

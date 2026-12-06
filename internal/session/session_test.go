@@ -6,9 +6,46 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
+
+func TestDraftTitlePreservesUTF8AtTruncationBoundary(t *testing.T) {
+	prefix := strings.Repeat("a", 78)
+	got := TitleFromContent("# "+prefix+"🚀 after the boundary\r\nMore content", "")
+	if !utf8.ValidString(got) || got != prefix+"..." {
+		t.Fatalf("truncated title = %q", got)
+	}
+}
+
+func TestHistoryReadsLegacyFilenameAndSkipsInvalidBody(t *testing.T) {
+	store, err := NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := store.historyDir("doc")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stamp := "2026-09-18T05:22:15.123456Z"
+	valid := `{"timestamp":"` + stamp + `","source":"save","bytes":10,"lines":2,"preview":"a","content":"old\r\ntext\n"}`
+	corrupt := `{"timestamp":"2026-09-18T05:30:00Z","content":{}}`
+	if err := os.WriteFile(filepath.Join(dir, "legacy.json"), []byte(valid), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "invalid.json"), []byte(corrupt), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list, err := store.ListHistory("doc")
+	if err != nil || len(list) != 1 || list[0].Timestamp != stamp || list[0].Lines != 2 || list[0].Preview != "a" {
+		t.Fatalf("history = %+v (%v)", list, err)
+	}
+	if content, err := store.GetSnapshotContent("doc", stamp); err != nil || content != "old\r\ntext\n" {
+		t.Fatalf("legacy snapshot = %q (%v)", content, err)
+	}
+}
 
 func TestLegacyFolderMetadataPreservesDrafts(t *testing.T) {
 	store, err := NewStoreAt(t.TempDir())

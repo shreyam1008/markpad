@@ -4,7 +4,7 @@ Quillpane (formerly Markpad) targets small native artifacts without Electron or 
 
 ## Local Linux build
 
-Install Go 1.27.1+, Bun 1.4.2, GCC, pkg-config, GTK 3 development files, and WebKit2GTK 4.1 development files. Then run:
+Install Go 1.27.4+, Bun 1.4.5, GCC, pkg-config, GTK 3 development files, and WebKit2GTK 4.1 development files. Then run:
 
 ```sh
 make setup

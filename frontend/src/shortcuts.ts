@@ -56,7 +56,6 @@ export interface ShortcutDefinition {
 declare module "@tanstack/hotkeys" {
   interface HotkeyMeta {
     commandId?: string;
-    group?: ShortcutGroup;
     displayKey?: string;
     showInSettings?: boolean;
   }
