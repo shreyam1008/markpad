@@ -2,15 +2,15 @@
 
 Publisher: Shreyam Adhikari (`shreyam1008@gmail.com`)
 
-Release target: v0.14.2
+Release target: v0.15.0
 
 Current execution state and human gates: [publication checklist](PUBLICATION-TODO.md).
 
 ## GitHub release first
 
-After local checks, push `main` and only the annotated release tag atomically: `git push --atomic origin main v0.14.2`. `.github/workflows/release.yml` builds:
+Follow the [one-push release procedure](../docs/releasing.md) after the native upgrade and package checks. `.github/workflows/release.yml` builds:
 
-- `markpad`, `markpad_0.14.2_amd64.deb`, and `Markpad.AppImage` for Linux. These legacy artifact names remain stable while the app displays as Quillpane.
+- `markpad`, `markpad_0.15.0_amd64.deb`, and `Markpad.AppImage` for Linux. Wails 3 uses GTK3 and WebKitGTK 4.1 for these packages.
 - `markpad-setup.exe` for Windows, with the unchanged Markpad ICO embedded into both application and installer.
 - `Markpad.dmg` and `Markpad-macOS.zip`, with the unchanged Markpad ICNS in the app bundle.
 
@@ -30,16 +30,18 @@ available:
 ```sh
 sudo snap install snapcraft --classic
 snapcraft
-snap install --dangerous ./quillpane_0.14.2_amd64.snap
+snap install --dangerous ./quillpane_0.15.0_amd64.snap
 ```
 
 The release workflow checks the Snap version and publishes its SHA256 alongside
-all other platform artifacts. The compiler is the official Go 1.27.1 Linux
+all other platform artifacts. The compiler is the official Go 1.27.4 Linux
 archive, pinned by its published SHA256, because the Go Snap channel lags upstream.
+The snap declares the `io.github.markpad` session D-Bus namespace used by
+Wails 3 and retains the `markpad` WebKit profile directory.
 
 The public candidate channel was verified at 0.13.4, revision 1, on 13 September.
 The GitHub publishing secret is not configured. Once owner credentials are ready,
-run `Publish verified Snap artifact` with `v0.14.2`, test candidate installation
+run `Publish verified Snap artifact` with the tested release tag, test candidate installation
 and upgrade on Linux, then promote the tested revision to stable. Do not treat
 an attached GitHub Snap as a Store update.
 
@@ -91,7 +93,7 @@ scoop install shreyam/quillpane
 
 ## Final checklist
 
-- Local frontend/Go checks, 120 native Windows task checks and visual captures passed.
+- Run the frontend and Go suites, plus native upgrade, settings, file-open, save, and rollback checks against the last installed version on each supported desktop.
 - Release jobs must pass platform tests, Linux native smoke and package version checks.
 - Verify package checksums and the signed APT installation result after publication.
 - Preserve the original ICO/ICNS/SVG, compatibility IDs and user data.

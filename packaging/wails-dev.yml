@@ -1,0 +1,17 @@
+version: '3'
+
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 500
+  ignore:
+    git_ignore: true
+    dir: [.git, .artifacts, dist, node_modules]
+    file: ['*_test.go']
+    watched_extension: ['*.go', '*.ts', '*.tsx', '*.css', '*.html']
+  executes:
+    - cmd: make build
+      type: blocking
+    - cmd: ./dist/markpad
+      type: primary
+      exit_policy: shutdown

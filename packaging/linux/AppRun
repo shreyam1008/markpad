@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+appdir="${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}"
+if [ -n "${OWD:-}" ]; then
+  cd -- "$OWD"
+fi
+exec "$appdir/usr/bin/markpad" "$@"

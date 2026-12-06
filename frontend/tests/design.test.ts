@@ -209,6 +209,7 @@ describe("design contract", () => {
     expect(loader).toContain('import("mermaid")');
     expect(loader).toContain("document.baseURI");
     expect(build).toContain('targetPlatform === "win32"');
+    expect(build).toContain('targetPlatform === "linux"');
     expect(build).toContain('format: "iife"');
     expect(build).toContain("splitting: false");
     expect(mermaid).toContain('securityLevel: "strict"');

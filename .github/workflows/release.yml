@@ -29,10 +29,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.1"
+          go-version: "1.27.4"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version: "1.4.5"
       - name: Install build dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -86,11 +86,23 @@ jobs:
           cp packaging/linux/markpad.svg build/Markpad.AppDir/usr/share/icons/hicolor/scalable/apps/markpad.svg
           cp packaging/linux/markpad.svg build/Markpad.AppDir/markpad.svg
           cp packaging/linux/io.github.markpad.metainfo.xml build/Markpad.AppDir/usr/share/metainfo/io.github.markpad.metainfo.xml
+          install -m 755 packaging/linux/AppRun build/Markpad.AppDir/AppRun
           ln -s usr/share/applications/markpad.desktop build/Markpad.AppDir/markpad.desktop
           wget -q -O appimagetool "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage"
           chmod +x appimagetool
           ./appimagetool --appimage-extract
           ARCH=x86_64 ./squashfs-root/AppRun build/Markpad.AppDir dist/Markpad.AppImage
+      - name: Verify packaged Linux versions and launcher
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          test "$(dpkg-deb -f "dist/markpad_${version}_amd64.deb" Version)" = "$version"
+          image="$PWD/dist/Markpad.AppImage"
+          mkdir -p "$RUNNER_TEMP/markpad-appimage-check"
+          cd "$RUNNER_TEMP/markpad-appimage-check"
+          "$image" --appimage-extract > /dev/null
+          cmp "$GITHUB_WORKSPACE/dist/markpad" squashfs-root/usr/bin/markpad
+          test "$(./squashfs-root/AppRun --version)" = "$version"
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -106,10 +118,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.1"
+          go-version: "1.27.4"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version: "1.4.5"
       - name: Install frontend dependencies
         working-directory: frontend
         run: bun install --frozen-lockfile
@@ -171,10 +183,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.1"
+          go-version: "1.27.4"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version: "1.4.5"
       - name: Install frontend dependencies
         working-directory: frontend
         run: bun install --frozen-lockfile
@@ -225,12 +237,13 @@ jobs:
           body: |
             ## What's new in ${{ github.ref_name }}
 
-            - Search filters cards directly in the current List, Board, or Calendar view, with highlighted matches.
-            - Compact All / Open / Done pills replace the completion dropdown.
-            - The inline search field replaces the separate results sidebar and keeps the layout steady.
-            - Existing Markdown files, task edits, recovery and saving behavior are preserved.
-            - GitHub-only patch by owner request. Microsoft Store, Scoop, WinGet, Snap, website and APT updates are held for a larger release.
-            - Built with Bun 1.4.2 and Go 1.27.1; no browser engine, Node or Bun bundled.
+            - Quillpane uses Wails 3.1.0 and the operating system's webview.
+            - The desktop upgrade keeps the existing file formats, user data locations, and WebView origin.
+            - Large heading-heavy Markdown renders sooner, and Linux and Windows load the offline diagram renderer on first use.
+            - File switching, history, draft writes, and second-instance path handling have been improved.
+            - Enable **Smart quotes** in Settings → Writing for English curly quotes and apostrophes. Thanks to @MadaboutDana for the suggestion (#19).
+            - The Linux AppImage has its launcher again. Thanks to @Torsten-K for reporting the Debian 13 failure (#16).
+            - Built with Bun 1.4.5 and Go 1.27.4; no browser engine, Node or Bun bundled.
 
             ## Install
 

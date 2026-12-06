@@ -270,6 +270,26 @@ export function SettingsPanel({
                 <p>Tune the editor and preview without changing the file.</p>
               </div>
 
+              <div className="settings-row">
+                <div>
+                  <label htmlFor="smart-quotes">
+                    <strong>Smart quotes</strong>
+                  </label>
+                  <span id="smart-quotes-help">
+                    Type curly English quotes and apostrophes in Markdown and .txt notes.
+                  </span>
+                </div>
+                <input
+                  id="smart-quotes"
+                  className="settings-switch"
+                  type="checkbox"
+                  role="switch"
+                  aria-describedby="smart-quotes-help"
+                  checked={preferences.smartQuotes}
+                  onChange={(event) => update("smartQuotes", event.target.checked)}
+                />
+              </div>
+
               <div className="settings-group">
                 <div className="settings-label-row">
                   <span className="settings-label">Text size</span>

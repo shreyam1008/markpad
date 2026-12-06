@@ -12,10 +12,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.1"
+          go-version: "1.27.4"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version: "1.4.5"
       - name: Install build dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -53,3 +53,28 @@ jobs:
             dist/linux-ui-help.png
             dist/linux-ui-help.txt
           if-no-files-found: ignore
+
+  native-build:
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_LDFLAGS: ${{ matrix.os == 'macos-latest' && '-framework UniformTypeIdentifiers' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - name: Build embedded frontend
+        working-directory: frontend
+        run: bun install --frozen-lockfile && bun run build
+      - name: Test backend
+        run: go test -tags production . ./internal/... ./tests
+      - name: Build native binary
+        run: go build -tags production -trimpath -o dist/markpad .

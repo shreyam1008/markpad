@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { marked } from "marked";
+
 import { isRelativeMarkdownAsset, parseMarkdown, renderCode } from "../src/preview/render";
 
 describe("bounded code rendering", () => {
@@ -71,6 +73,29 @@ describe("bounded code rendering", () => {
 });
 
 describe("modern Markdown rendering", () => {
+  test("large sections preserve the whole-document ATX rendering", () => {
+    const content = Array.from(
+      { length: 1_600 },
+      (_, index) => `## Topic ${index} Café\r\n\r\n> Quote\r\n\r\n- First\r\n- Second\r\n\r\n`,
+    ).join("");
+    expect(content.length).toBeGreaterThan(65_536);
+    expect(parseMarkdown(content)).toBe(marked.parse(content));
+  });
+
+  test("keeps cross-section definitions, fences and HTML intact in long notes", () => {
+    const headingText = "## Repeated heading\r\n\r\nOrdinary text in the middle.\r\n\r\n".repeat(
+      1_400,
+    );
+    const fixtures = [
+      `[Read more][source]\r\n\r\n${headingText}\r\n[source]: https://example.com/`,
+      `~~~text\r\n${headingText}~~~\r\n\r\n# Final heading`,
+      `<pre>\r\n${headingText}</pre>\r\n\r\n# Final heading`,
+    ];
+    for (const content of fixtures) {
+      expect(parseMarkdown(content)).toBe(marked.parse(content));
+    }
+  });
+
   test("distinguishes local relative images from remote and embedded sources", () => {
     expect(isRelativeMarkdownAsset("./screenshots/markpad.png")).toBe(true);
     expect(isRelativeMarkdownAsset("../assets/hero image.webp?raw=1")).toBe(true);

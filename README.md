@@ -29,7 +29,7 @@ Or grab a package from [Releases](https://github.com/shreyam1008/markpad/release
 | Format | How |
 |--------|-----|
 | `.deb` | `sudo dpkg -i markpad_*.deb` |
-| `AppImage` | `chmod +x Markpad.AppImage && ./Markpad.AppImage` |
+| `AppImage` (0.15.0+) | `chmod +x Markpad.AppImage && ./Markpad.AppImage` |
 
 ### Windows
 
@@ -51,7 +51,7 @@ Download `Markpad.dmg` from [Releases](https://github.com/shreyam1008/markpad/re
 ### Build from source
 
 ```sh
-# Prerequisites: Go 1.27.1+ and Bun
+# Prerequisites: Go 1.27.4+ and Bun 1.4.5
 
 # Linux: also install WebKit2GTK
 sudo apt-get install libgtk-3-dev libwebkit2gtk-4.1-dev
@@ -61,7 +61,7 @@ make build
 ./dist/markpad
 ```
 
-The release binary embeds the compiled frontend. Node and node_modules are not required at runtime.
+The release binary embeds the compiled frontend and runs it in the system webview. Linux builds use Wails 3's `gtk3` tag with WebKitGTK 4.1.
 
 ## What It Does
 
@@ -93,6 +93,7 @@ The release binary embeds the compiled frontend. Node and node_modules are not r
 - **Status bar** — File type, line/word/char counts, reading time, encoding
 - **In-app changelog** — Help > Changelog shows version history
 - **Themes and settings** — Light, dark, system, five color themes, interface scale, reduced motion, and a single keyboard catalog
+- **Smart quotes** — Enable English curly quotes and apostrophes in Settings → Writing
 
 ## A small planner, when you need one
 
@@ -106,7 +107,7 @@ List/Board/Calendar views, highlighted search and recoverable task Trash.
 ## Next: infinite canvas board
 
 A local, portable canvas for arranging ideas and note references, with pan/zoom
-and bounded rendering. **Planned, not available in 0.14.4.**
+and bounded rendering. **Planned, not available in 0.15.0.**
 [Follow the canvas issue](https://github.com/shreyam1008/markpad/issues/13) · [Roadmap](docs/feature-roadmap.md)
 
 ## File Handling
@@ -128,6 +129,7 @@ Quillpane does not bundle or download a PDF engine. Images are read locally thro
 
 | Version | Name | Highlights |
 |---------|------|------------|
+| 0.15.0 | Native runtime upgrade | Wails 3 with existing data locations, faster large Markdown previews, optional smart quotes, and a working Linux AppImage launcher |
 | 0.14.4 | Safer reloads & updates | External-file change banner, draft-preserving disk reloads, History labels, and verified Windows/Linux update handoff; GitHub-only patch |
 | 0.14.3 | Simple task filters | Inline card search with highlighted matches and compact All/Open/Done pills; GitHub-only patch |
 | 0.14.2 | Smoother task boards | Ubuntu drag/drop and column ordering, contained vertical collapsed headers, clearer category colors and wrapped titles |
@@ -210,14 +212,15 @@ make run
 - Go backend in `app.go` and `internal/session/`
 - Frontend in `frontend/` - React, strict TypeScript, Tailwind CSS, and Bun
 - Full checks: `make check`
-- Canonical Go tests: `go test -tags production,webkit2_41 . ./internal/... ./tests`
+- Canonical Go tests on Linux: `go test -tags production,gtk3 . ./internal/... ./tests`
+- Wails development and binding generation: [desktop architecture](docs/architecture.md#wails-3-development)
 - Format: `gofmt -w .`
 
 PRs welcome. Keep it simple, keep it fast.
 
 ## Tech Stack
 
-Go · Wails v2 · React · TypeScript · Tailwind CSS · Bun · Marked · highlight.js · DOMPurify · Lucide
+Go · Wails 3 · React · TypeScript · Tailwind CSS · Bun · Marked · highlight.js · DOMPurify · Lucide
 
 ## License
 

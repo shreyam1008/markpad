@@ -19,9 +19,18 @@ assert plist['CFBundleVersion'] == version
 manifest = ET.parse(root / 'packaging/windows/store/AppxManifest.xml')
 identity = manifest.getroot().find('{http://schemas.microsoft.com/appx/manifest/foundation/windows10}Identity')
 assert identity.attrib['Version'] == version + '.0'
-assert f'"softwareVersion": "{version}"' in (root / 'docs/index.html').read_text(encoding="utf-8")
+website = (root / 'docs/index.html').read_text(encoding="utf-8")
+assert f'"softwareVersion": "{version}"' in website
+for asset in ('Markpad.AppImage', f'markpad_{version}_amd64.deb', 'markpad-setup.exe', 'Markpad.dmg'):
+    assert f'/releases/download/{tag}/{asset}"' in website, f'Stale website download: {asset}'
+assert f'Website downloads: {tag}' in (root / 'docs/llms.txt').read_text(encoding="utf-8")
 assert json.loads((root / 'docs/openapi.json').read_text(encoding="utf-8"))['info']['version'] == version, 'Public documentation catalog version differs from application'
-for name in ('packaging/linux/io.github.markpad.metainfo.xml', 'packaging/flatpak/io.github.shreyam1008.markpad.metainfo.xml'):
-    assert ET.parse(root / name).find('releases/release').attrib['version'] == version, name
+linux_metainfo = root / 'packaging/linux/io.github.markpad.metainfo.xml'
+assert ET.parse(linux_metainfo).find('releases/release').attrib['version'] == version, linux_metainfo
+flatpak = root / 'packaging/flatpak'
+flatpak_manifest = (flatpak / 'io.github.shreyam1008.markpad.yml').read_text(encoding="utf-8")
+flatpak_version = re.search(r'^\s+tag: v([0-9.]+)$', flatpak_manifest, re.M)[1]
+flatpak_metainfo = flatpak / 'io.github.shreyam1008.markpad.metainfo.xml'
+assert ET.parse(flatpak_metainfo).find('releases/release').attrib['version'] == flatpak_version, flatpak_metainfo
 assert 'craftctl set version="$version"' in (root / 'snap/snapcraft.yaml').read_text(encoding="utf-8")
-print(f'All release metadata agrees on {version}; Snap adopts the Go version.')
+print(f'Release metadata agrees on {version}; Snap adopts it and Flatpak matches its {flatpak_version} source pin.')

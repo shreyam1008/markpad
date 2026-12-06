@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -18,16 +17,18 @@ import (
 	"markpad/internal/brand"
 	"markpad/internal/session"
 
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type App struct {
-	ctx           context.Context
-	store         *session.Store
-	sess          *session.Session
-	pendingFiles  []string
+	desktop      *application.App
+	window       *application.WebviewWindow
+	store        *session.Store
+	sess         *session.Session
+	pendingFiles []string
+	// Wails calls can overlap with draft writes and single-instance handoffs.
 	contentMu     sync.Mutex
+	ready         bool
 	quitConfirmed atomic.Bool
 	updateMu      sync.Mutex
 }
@@ -36,8 +37,9 @@ func NewApp() *App {
 	return &App{}
 }
 
-func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
+func (a *App) startup() {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	store, err := session.NewStore(brand.StorageName)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "session store: %v\n", err)
@@ -50,42 +52,77 @@ func (a *App) startup(ctx context.Context) {
 		return
 	}
 	a.sess = sess
-	if recoveryPath := store.RecoveredSessionPath(); recoveryPath != "" {
-		message := fmt.Sprintf("%s could not read the previous session and started a clean one. The unreadable session was preserved at:\n\n%s", brand.ProductName, recoveryPath)
-		fmt.Fprintln(os.Stderr, message)
-		go func() {
-			_, dialogErr := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
-				Type: runtime.WarningDialog, Title: "Session recovery", Message: message, Buttons: []string{"OK"},
-			})
-			a.recordBackgroundError("show session recovery notice", dialogErr)
-		}()
-	}
+	a.openPendingFilesLocked()
+}
 
-	// Open any files passed on command line.
+func (a *App) openPendingFilesLocked() {
 	for _, path := range a.pendingFiles {
-		a.openPath(path)
+		a.recordBackgroundError("open launch file", a.openPathLocked(path))
 	}
 	a.pendingFiles = nil
+	a.refreshWindowTitle()
 }
 
-func (a *App) onSecondInstanceLaunch(data options.SecondInstanceData) {
-	// Open files from second instance args
-	for _, arg := range data.Args {
-		if !strings.HasPrefix(arg, "-") && arg != "" {
-			abs, err := filepath.Abs(arg)
-			if err == nil {
-				arg = abs
-			}
-			a.openPath(arg)
-		}
+func (a *App) windowReady() {
+	a.contentMu.Lock()
+	if a.ready {
+		a.contentMu.Unlock()
+		return
 	}
-	// Bring window to front
-	runtime.WindowUnminimise(a.ctx)
-	runtime.Show(a.ctx)
-	go runtime.EventsEmit(a.ctx, "secondInstance")
+	a.ready = true
+	a.openPendingFilesLocked()
+	a.contentMu.Unlock()
+	a.showRecoveryNotice()
 }
 
-func (a *App) shutdown(ctx context.Context) {
+func (a *App) showRecoveryNotice() {
+	if a.store == nil {
+		return
+	}
+	if recoveryPath := a.store.RecoveredSessionPath(); recoveryPath != "" {
+		message := fmt.Sprintf("%s could not read the previous session and started a clean one. The unreadable session was preserved at:\n\n%s", brand.ProductName, recoveryPath)
+		fmt.Fprintln(os.Stderr, message)
+		dialog := a.desktop.Dialog.Warning().SetTitle("Session recovery").SetMessage(message).AttachToWindow(a.window)
+		dialog.AddButton("OK").SetAsDefault()
+		dialog.Show()
+	}
+}
+
+func (a *App) onSecondInstanceLaunch(data application.SecondInstanceData) {
+	args := data.Args
+	if data.AdditionalData[includesExecutable] == "true" && len(args) > 0 {
+		args = args[1:] // Wails 3 sends os.Args; v2 sends only user arguments.
+	}
+	paths := launchFilePaths(args, data.WorkingDir)
+	absolute := paths[:0]
+	for _, path := range paths {
+		// Wails v2 used a different wire field for its working directory.
+		// If an old binary launched us, never resolve its relative path against ours.
+		if !filepath.IsAbs(path) {
+			a.recordBackgroundError("open launch file", fmt.Errorf("second instance did not supply an absolute path: %q", path))
+			continue
+		}
+		absolute = append(absolute, path)
+	}
+	a.openLaunchedFiles(absolute)
+}
+
+func (a *App) openLaunchedFiles(paths []string) {
+	a.contentMu.Lock()
+	a.pendingFiles = append(a.pendingFiles, paths...)
+	if !a.ready {
+		a.contentMu.Unlock()
+		return
+	}
+	a.openPendingFilesLocked()
+	a.contentMu.Unlock()
+	a.window.UnMinimise()
+	a.window.Show()
+	a.window.Focus()
+	a.emit("secondInstance")
+}
+
+func (a *App) shutdown() {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
 	if a.store != nil && a.sess != nil {
@@ -93,7 +130,7 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 }
 
-func (a *App) beforeClose(ctx context.Context) bool {
+func (a *App) beforeClose() bool {
 	if a.quitConfirmed.Load() {
 		return false
 	}
@@ -101,8 +138,14 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	if dirty == 0 {
 		return false
 	}
-	runtime.EventsEmit(ctx, "app:quit-requested", dirty)
+	a.emit("app:quit-requested", dirty)
 	return true
+}
+
+func (a *App) emit(event string, data ...any) {
+	if a.desktop != nil {
+		a.desktop.Event.Emit(event, data...)
+	}
 }
 
 func (a *App) unsavedDocumentCount() int {
@@ -129,7 +172,7 @@ func (a *App) unsavedDocumentCount() int {
 
 func (a *App) QuitWithoutSaving() {
 	a.quitConfirmed.Store(true)
-	runtime.Quit(a.ctx)
+	a.desktop.Quit()
 }
 
 // ---------- Types returned to frontend ----------
@@ -192,19 +235,67 @@ type SaveResult struct {
 // ---------- Session methods ----------
 
 func (a *App) GetSession() SessionState {
-	state := SessionState{
-		Notes:     []NoteInfo{},
-		Favorites: []NoteInfo{},
-		Recents:   []RecentInfo{},
-	}
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
+	return a.sessionStateLocked()
+}
+
+func (a *App) sessionStateLocked() SessionState {
 	if a.sess == nil {
-		return state
+		return SessionState{Notes: []NoteInfo{}, Favorites: []NoteInfo{}, Recents: []RecentInfo{}}
 	}
-	state.ActiveID = a.sess.ActiveID
+	state := SessionState{
+		ActiveID:  a.sess.ActiveID,
+		Notes:     make([]NoteInfo, 0, len(a.sess.Documents)),
+		Favorites: make([]NoteInfo, 0, len(a.sess.Bookmarks)),
+		Recents:   make([]RecentInfo, 0, len(a.sess.RecentFiles)),
+	}
+	// Reuse observations within this snapshot only; file sizes and missing
+	// recents still reflect disk changes on the next call.
+	type fileSummary struct {
+		kind    string
+		size    int64
+		missing bool
+	}
+	files := make(map[string]fileSummary)
+	fileInfo := func(path string) fileSummary {
+		if summary, ok := files[path]; ok {
+			return summary
+		}
+		info, err := os.Stat(path)
+		summary := fileSummary{kind: "markdown", missing: err != nil}
+		if strings.TrimSpace(path) != "" {
+			summary.kind = fileKind(path)
+			if err == nil {
+				summary.size = info.Size()
+			}
+		}
+		files[path] = summary
+		return summary
+	}
+	bookmarked := make(map[string]bool, len(a.sess.Bookmarks))
+	aliases := make(map[string]string)
+	resolve := func(path string) string {
+		if target, ok := aliases[path]; ok {
+			return target
+		}
+		target := session.CanonicalPath(path)
+		aliases[path] = target
+		return target
+	}
+	for _, bm := range a.sess.Bookmarks {
+		if bm.Path != "" {
+			bookmarked[resolve(bm.Path)] = true
+		}
+	}
 	for _, doc := range a.sess.Documents {
-		kind, size := fileKindAndSize(doc.Path)
-		if doc.Path == "" {
-			kind = draftKind(doc.Format)
+		summary := fileSummary{kind: draftKind(doc.Format)}
+		star := false
+		if doc.Path != "" {
+			summary = fileInfo(doc.Path)
+			if len(bookmarked) > 0 && strings.TrimSpace(doc.Path) != "" {
+				star = bookmarked[resolve(doc.Path)]
+			}
 		}
 		state.Notes = append(state.Notes, NoteInfo{
 			TaskBoard: doc.TaskBoard,
@@ -212,30 +303,29 @@ func (a *App) GetSession() SessionState {
 			Title:     doc.Title,
 			Path:      doc.Path,
 			Dirty:     doc.Dirty,
-			Star:      a.sess.IsBookmarked(doc.Path),
-			Kind:      kind,
+			Star:      star,
+			Kind:      summary.kind,
 			ViewMode:  doc.ViewMode,
-			Size:      size,
+			Size:      summary.size,
 			ScrollTop: doc.ScrollTop,
 			ViewTop:   doc.ViewTop,
 			Cursor:    doc.Cursor,
 		})
 	}
 	for _, bm := range a.sess.Bookmarks {
-		kind, size := fileKindAndSize(bm.Path)
+		summary := fileInfo(bm.Path)
 		state.Favorites = append(state.Favorites, NoteInfo{
 			ID:    bm.ID,
 			Title: bm.Title,
 			Path:  bm.Path,
 			Star:  true,
-			Kind:  kind,
-			Size:  size,
+			Kind:  summary.kind,
+			Size:  summary.size,
 		})
 	}
 	for _, r := range a.sess.RecentFiles {
-		kind, _ := fileKindAndSize(r.Path)
-		_, err := os.Stat(r.Path)
-		state.Recents = append(state.Recents, RecentInfo{Path: r.Path, Title: r.Title, Kind: kind, Missing: err != nil})
+		summary := fileInfo(r.Path)
+		state.Recents = append(state.Recents, RecentInfo{Path: r.Path, Title: r.Title, Kind: summary.kind, Missing: summary.missing})
 	}
 	return state
 }
@@ -243,12 +333,18 @@ func (a *App) GetSession() SessionState {
 func (a *App) GetActiveContent() (string, error) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
+	if a.sess == nil {
+		return "", fmt.Errorf("session storage is unavailable")
+	}
 	return a.readRecoveryContent(a.sess.Active())
 }
 
 func (a *App) GetNoteContent(id string) (string, error) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
+	if a.sess == nil {
+		return "", fmt.Errorf("session storage is unavailable")
+	}
 	return a.readRecoveryContent(a.sess.Find(id))
 }
 
@@ -323,6 +419,7 @@ func (a *App) SetActive(id string) error {
 			a.sess.ActiveID = previous
 			return fmt.Errorf("persist active document: %w", err)
 		}
+		a.refreshWindowTitle()
 	}
 	return nil
 }
@@ -331,6 +428,8 @@ func (a *App) SetViewMode(id string, mode string) {
 	if mode != "markdown" && mode != "split" && mode != "viewer" {
 		return
 	}
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
 	if doc == nil || doc.ViewMode == mode {
 		return
@@ -360,6 +459,8 @@ func (a *App) NewNote() SessionState {
 }
 
 func (a *App) NewNoteOfType(format string) SessionState {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	format = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(format)), ".")
 	allowed := map[string]bool{"md": true, "txt": true, "json": true, "yaml": true}
 	if !allowed[format] {
@@ -372,7 +473,7 @@ func (a *App) NewNoteOfType(format string) SessionState {
 	a.recordBackgroundError("session persistence", a.store.WriteDraft(doc, ""))
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
 	a.refreshWindowTitle()
-	return a.GetSession()
+	return a.sessionStateLocked()
 }
 
 func (a *App) UpdateContent(id string, content string, dirty bool) error {
@@ -406,6 +507,8 @@ func (a *App) UpdateContent(id string, content string, dirty bool) error {
 }
 
 func (a *App) MarkDirty(id string) {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	if doc := a.sess.Find(id); doc != nil && !isReadOnlyPath(doc.Path) {
 		doc.Dirty = true
 	}
@@ -416,7 +519,7 @@ func (a *App) RevertContent(id string, content string, dirty bool) SessionState 
 	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
 	if doc == nil || isReadOnlyPath(doc.Path) {
-		return a.GetSession()
+		return a.sessionStateLocked()
 	}
 	doc.Dirty = dirty
 	doc.UpdatedAt = time.Now()
@@ -425,7 +528,7 @@ func (a *App) RevertContent(id string, content string, dirty bool) SessionState 
 	}
 	a.recordBackgroundError("session persistence", a.store.WriteDraft(doc, content))
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
-	return a.GetSession()
+	return a.sessionStateLocked()
 }
 
 func (a *App) SaveActive(content string, overwrite bool) (SaveResult, error) {
@@ -433,14 +536,14 @@ func (a *App) SaveActive(content string, overwrite bool) (SaveResult, error) {
 	defer a.contentMu.Unlock()
 	doc := a.sess.Active()
 	if doc == nil {
-		return SaveResult{Session: a.GetSession()}, fmt.Errorf("no active note")
+		return SaveResult{Session: a.sessionStateLocked()}, fmt.Errorf("no active note")
 	}
 	if doc.Path == "" {
 		state, err := a.saveAsDialogLocked(content)
 		return SaveResult{Session: state}, err
 	}
 	if isReadOnlyPath(doc.Path) {
-		return SaveResult{Session: a.GetSession()}, fmt.Errorf("read-only document: open externally to edit")
+		return SaveResult{Session: a.sessionStateLocked()}, fmt.Errorf("read-only document: open externally to edit")
 	}
 	var err error
 	if overwrite {
@@ -451,29 +554,27 @@ func (a *App) SaveActive(content string, overwrite bool) (SaveResult, error) {
 	if err != nil {
 		var changed *session.ExternalChangeError
 		if !errors.As(err, &changed) {
-			return SaveResult{Session: a.GetSession()}, err
+			return SaveResult{Session: a.sessionStateLocked()}, err
 		}
 		doc.Dirty = true
 		doc.UpdatedAt = time.Now()
 		if draftErr := a.store.WriteDraft(doc, content); draftErr != nil {
-			return SaveResult{Session: a.GetSession()}, fmt.Errorf("preserve conflicted draft: %w", draftErr)
+			return SaveResult{Session: a.sessionStateLocked()}, fmt.Errorf("preserve conflicted draft: %w", draftErr)
 		}
 		if persistErr := a.store.Save(a.sess); persistErr != nil {
-			return SaveResult{Session: a.GetSession()}, fmt.Errorf("persist conflicted draft: %w", persistErr)
+			return SaveResult{Session: a.sessionStateLocked()}, fmt.Errorf("persist conflicted draft: %w", persistErr)
 		}
 		return SaveResult{
-			Session:  a.GetSession(),
+			Session:  a.sessionStateLocked(),
 			Conflict: saveConflictInfo(changed),
 		}, nil
 	}
 	a.recordBackgroundError("session persistence", a.store.SaveSnapshot(doc.ID, content, "save"))
 	if err := a.store.Save(a.sess); err != nil {
-		return SaveResult{Session: a.GetSession()}, err
+		return SaveResult{Session: a.sessionStateLocked()}, err
 	}
 	a.refreshWindowTitle()
-	if overwrite {
-	}
-	return SaveResult{Session: a.GetSession()}, nil
+	return SaveResult{Session: a.sessionStateLocked()}, nil
 }
 
 // CheckExternalChange is a read-only source check for the active workspace.
@@ -503,17 +604,17 @@ func (a *App) ReloadActiveFromDisk(markpadContent string) (SessionState, error) 
 	defer a.contentMu.Unlock()
 	doc := a.sess.Active()
 	if doc == nil || doc.Path == "" {
-		return a.GetSession(), fmt.Errorf("active note has no source file")
+		return a.sessionStateLocked(), fmt.Errorf("active note has no source file")
 	}
 	if isReadOnlyPath(doc.Path) {
-		return a.GetSession(), fmt.Errorf("read-only document: open externally to reload")
+		return a.sessionStateLocked(), fmt.Errorf("read-only document: open externally to reload")
 	}
 	diskContent, err := readOpenFile(doc.Path)
 	if err != nil {
-		return a.GetSession(), fmt.Errorf("reload source file: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("reload source file: %w", err)
 	}
 	if looksBinary(diskContent) {
-		return a.GetSession(), fmt.Errorf("source file is no longer editable text")
+		return a.sessionStateLocked(), fmt.Errorf("source file is no longer editable text")
 	}
 
 	oldDocument := *doc
@@ -523,23 +624,24 @@ func (a *App) ReloadActiveFromDisk(markpadContent string) (SessionState, error) 
 	}
 	if err := a.store.RefreshSourceState(doc, diskContent); err != nil {
 		*doc = oldDocument
-		return a.GetSession(), fmt.Errorf("source changed again during reload: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("source changed again during reload: %w", err)
 	}
 	if err := a.store.SaveSnapshot(doc.ID, markpadContent, "before-external-reload"); err != nil {
 		*doc = oldDocument
-		return a.GetSession(), fmt.Errorf("protect %s draft before reload: %w", brand.ProductName, err)
+		return a.sessionStateLocked(), fmt.Errorf("protect %s draft before reload: %w", brand.ProductName, err)
 	}
-	if err := a.store.SaveSnapshot(doc.ID, string(diskContent), "external-reload"); err != nil {
+	content := string(diskContent)
+	if err := a.store.SaveSnapshot(doc.ID, content, "external-reload"); err != nil {
 		*doc = oldDocument
-		return a.GetSession(), fmt.Errorf("record reloaded source: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("record reloaded source: %w", err)
 	}
-	if err := a.store.WriteDraft(doc, string(diskContent)); err != nil {
+	if err := a.store.WriteDraft(doc, content); err != nil {
 		*doc = oldDocument
-		return a.GetSession(), fmt.Errorf("store reloaded source: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("store reloaded source: %w", err)
 	}
 
 	doc.Dirty = false
-	doc.Title = session.TitleFromContent(string(diskContent), doc.Path)
+	doc.Title = session.TitleFromContent(content, doc.Path)
 	doc.UpdatedAt = time.Now()
 	if doc.SourceState != nil && !doc.SourceState.ModifiedAt.IsZero() {
 		doc.SavedAt = doc.SourceState.ModifiedAt
@@ -547,12 +649,12 @@ func (a *App) ReloadActiveFromDisk(markpadContent string) (SessionState, error) 
 	if err := a.store.Save(a.sess); err != nil {
 		*doc = oldDocument
 		if draftErr := a.store.WriteDraft(doc, markpadContent); draftErr != nil {
-			return a.GetSession(), fmt.Errorf("persist reload: %v; restore %s draft: %w", err, brand.ProductName, draftErr)
+			return a.sessionStateLocked(), fmt.Errorf("persist reload: %v; restore %s draft: %w", err, brand.ProductName, draftErr)
 		}
-		return a.GetSession(), fmt.Errorf("persist reload: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("persist reload: %w", err)
 	}
 	a.refreshWindowTitle()
-	return a.GetSession(), nil
+	return a.sessionStateLocked(), nil
 }
 
 func (a *App) SaveAsDialog(content string) (SessionState, error) {
@@ -564,63 +666,68 @@ func (a *App) SaveAsDialog(content string) (SessionState, error) {
 func (a *App) saveAsDialogLocked(content string) (SessionState, error) {
 	doc := a.sess.Active()
 	if doc == nil {
-		return a.GetSession(), fmt.Errorf("no active note")
+		return a.sessionStateLocked(), fmt.Errorf("no active note")
 	}
 	defaultName := "Untitled." + draftExtension(doc.Format)
 	if doc.Path != "" {
 		defaultName = filepath.Base(doc.Path)
 	}
-	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Save As",
-		DefaultFilename: defaultName,
-		Filters: []runtime.FileFilter{
+	path, err := a.desktop.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		Title:                "Save As",
+		Filename:             defaultName,
+		CanCreateDirectories: true,
+		AllowOtherFileTypes:  true,
+		Window:               a.window,
+		Filters: []application.FileFilter{
 			{DisplayName: "All Files", Pattern: "*"},
 			{DisplayName: "Markdown", Pattern: "*.md;*.markdown;*.mdx"},
 			{DisplayName: "Text", Pattern: "*.txt;*.log"},
 		},
-	})
+	}).PromptForSingleSelection()
 	if err != nil {
-		return a.GetSession(), err
+		return a.sessionStateLocked(), err
 	}
 	if path == "" {
-		return a.GetSession(), nil
+		return a.sessionStateLocked(), nil
 	}
 	if err := a.store.SaveAs(doc, path, content); err != nil {
-		return a.GetSession(), err
+		return a.sessionStateLocked(), err
 	}
 	a.sess.RememberViewMode(doc, doc.ViewMode)
 	a.recordBackgroundError("session persistence", a.store.SaveSnapshot(doc.ID, content, "save-as"))
 	if err := a.store.Save(a.sess); err != nil {
-		return a.GetSession(), err
+		return a.sessionStateLocked(), err
 	}
 	a.refreshWindowTitle()
-	return a.GetSession(), nil
+	return a.sessionStateLocked(), nil
 }
 
 func (a *App) RenameNote(id string, name string) (SessionState, error) {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
 	if doc == nil || doc.Path == "" {
-		return a.GetSession(), fmt.Errorf("save the draft before renaming it")
+		return a.sessionStateLocked(), fmt.Errorf("save the draft before renaming it")
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || name == "." || name == ".." || name != filepath.Base(name) || strings.ContainsAny(name, `/\`) {
-		return a.GetSession(), fmt.Errorf("enter a file name, not a path")
+		return a.sessionStateLocked(), fmt.Errorf("enter a file name, not a path")
 	}
 	oldPath := doc.Path
 	newPath := filepath.Join(filepath.Dir(oldPath), name)
 	if filepath.Clean(newPath) == filepath.Clean(oldPath) {
-		return a.GetSession(), nil
+		return a.sessionStateLocked(), nil
 	}
 	if existing := a.sess.FindFile(newPath); existing != nil && existing.ID != doc.ID {
-		return a.GetSession(), fmt.Errorf("that file is already open")
+		return a.sessionStateLocked(), fmt.Errorf("that file is already open")
 	}
 	if _, err := os.Stat(newPath); err == nil {
-		return a.GetSession(), fmt.Errorf("a file named %q already exists", name)
+		return a.sessionStateLocked(), fmt.Errorf("a file named %q already exists", name)
 	} else if !os.IsNotExist(err) {
-		return a.GetSession(), err
+		return a.sessionStateLocked(), err
 	}
 	if err := os.Rename(oldPath, newPath); err != nil {
-		return a.GetSession(), err
+		return a.sessionStateLocked(), err
 	}
 
 	oldTitle, oldFormat := doc.Title, doc.Format
@@ -632,16 +739,18 @@ func (a *App) RenameNote(id string, name string) (SessionState, error) {
 		_ = os.Rename(newPath, oldPath)
 		replaceSessionPath(a.sess, newPath, oldPath, oldTitle)
 		doc.Path, doc.Title, doc.Format = oldPath, oldTitle, oldFormat
-		return a.GetSession(), err
+		return a.sessionStateLocked(), err
 	}
 	a.refreshWindowTitle()
-	return a.GetSession(), nil
+	return a.sessionStateLocked(), nil
 }
 
 func (a *App) OpenFileDialog() (SessionState, error) {
-	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "Open File",
-		Filters: []runtime.FileFilter{
+	path, err := a.desktop.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:          "Open File",
+		CanChooseFiles: true,
+		Window:         a.window,
+		Filters: []application.FileFilter{
 			{DisplayName: "All Files", Pattern: "*"},
 			{DisplayName: "Markdown", Pattern: "*.md;*.markdown;*.mdx"},
 			{DisplayName: "Text & Logs", Pattern: "*.txt;*.log;*.csv;*.tsv;*.env;*.gitignore;*.editorconfig"},
@@ -652,7 +761,7 @@ func (a *App) OpenFileDialog() (SessionState, error) {
 			{DisplayName: "Documents", Pattern: "*.pdf;*.epub;*.mobi;*.azw;*.azw3;*.fb2;*.doc;*.docx;*.odt;*.rtf"},
 			{DisplayName: "Images & Archives", Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.zip;*.tar;*.gz;*.7z;*.rar"},
 		},
-	})
+	}).PromptForSingleSelection()
 	if err != nil {
 		return a.GetSession(), err
 	}
@@ -668,9 +777,22 @@ func (a *App) OpenDroppedFile(path string) (SessionState, error) {
 }
 
 func (a *App) openPath(path string) (SessionState, error) {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
+	err := a.openPathLocked(path)
+	if err == nil {
+		a.refreshWindowTitle()
+	}
+	return a.sessionStateLocked(), err
+}
+
+func (a *App) openPathLocked(path string) error {
+	if a.sess == nil {
+		return fmt.Errorf("session storage is unavailable")
+	}
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return a.GetSession(), fmt.Errorf("empty path")
+		return fmt.Errorf("empty path")
 	}
 	abs, err := filepath.Abs(path)
 	if err == nil {
@@ -678,51 +800,45 @@ func (a *App) openPath(path string) (SessionState, error) {
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return a.GetSession(), err
+		return err
 	}
 	if info.IsDir() {
-		return a.GetSession(), fmt.Errorf("open an individual file, not a folder")
+		return fmt.Errorf("open an individual file, not a folder")
 	}
 	path = canonicalPath(path)
 	if doc := a.sess.FindFile(path); doc != nil {
 		if err := a.ensureRecoveryContent(doc); err != nil {
-			return a.GetSession(), err
+			return err
 		}
+		previous, recents := a.sess.ActiveID, a.sess.RecentFiles
 		a.sess.ActiveID = doc.ID
 		a.sess.AddRecent(path)
 		if err := a.store.Save(a.sess); err != nil {
-			return a.GetSession(), err
+			a.sess.ActiveID, a.sess.RecentFiles = previous, recents
+			return err
 		}
-		a.refreshWindowTitle()
-		return a.GetSession(), nil
+		return nil
 	}
-	if isReadOnlyPath(path) {
-		doc := a.sess.AddFile(path, "")
-		a.sess.AddRecent(path)
-		a.recordBackgroundError("session persistence", a.store.WriteDraft(doc, ""))
-		a.recordBackgroundError("session persistence", a.store.Save(a.sess))
-		a.refreshWindowTitle()
-		return a.GetSession(), nil
+	var content string
+	var snapshot bool
+	if !isReadOnlyPath(path) {
+		data, err := readOpenFile(path)
+		if err != nil {
+			return err
+		}
+		if !looksBinary(data) {
+			content = string(data)
+			snapshot = true
+		}
 	}
-	data, err := readOpenFile(path)
-	if err != nil {
-		return a.GetSession(), err
-	}
-	if looksBinary(data) {
-		doc := a.sess.AddFile(path, "")
-		a.sess.AddRecent(path)
-		a.recordBackgroundError("session persistence", a.store.WriteDraft(doc, ""))
-		a.recordBackgroundError("session persistence", a.store.Save(a.sess))
-		a.refreshWindowTitle()
-		return a.GetSession(), nil
-	}
-	doc := a.sess.AddFile(path, string(data))
+	doc := a.sess.AddFile(path, content)
 	a.sess.AddRecent(path)
-	a.recordBackgroundError("session persistence", a.store.WriteDraft(doc, string(data)))
-	a.recordBackgroundError("session persistence", a.store.SaveSnapshot(doc.ID, string(data), "open"))
+	a.recordBackgroundError("session persistence", a.store.WriteDraft(doc, content))
+	if snapshot {
+		a.recordBackgroundError("session persistence", a.store.SaveSnapshot(doc.ID, content, "open"))
+	}
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
-	a.refreshWindowTitle()
-	return a.GetSession(), nil
+	return nil
 }
 
 func (a *App) DeleteFile(path string) (SessionState, error) {
@@ -730,50 +846,48 @@ func (a *App) DeleteFile(path string) (SessionState, error) {
 	defer a.contentMu.Unlock()
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return a.GetSession(), fmt.Errorf("file path is required")
+		return a.sessionStateLocked(), fmt.Errorf("file path is required")
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return a.GetSession(), fmt.Errorf("resolve file path: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("resolve file path: %w", err)
 	}
 	abs = filepath.Clean(abs)
 
 	doc := a.sess.FindFile(abs)
 	if doc == nil {
-		return a.GetSession(), fmt.Errorf("only an open document can be deleted")
+		return a.sessionStateLocked(), fmt.Errorf("only an open document can be deleted")
 	}
 	validated, err := validateDeleteTarget(abs)
 	if err != nil {
-		return a.GetSession(), err
+		return a.sessionStateLocked(), err
 	}
-	if doc != nil && doc.Path != validated {
+	if doc.Path != validated {
 		canonicalDoc := canonicalPath(doc.Path)
 		if canonicalDoc != validated {
-			return a.GetSession(), fmt.Errorf("open document path no longer matches the requested file")
+			return a.sessionStateLocked(), fmt.Errorf("open document path no longer matches the requested file")
 		}
 	}
 	if err := os.Remove(validated); err != nil {
-		return a.GetSession(), fmt.Errorf("delete file: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("delete file: %w", err)
 	}
 
-	if doc != nil {
-		a.removeDocument(doc, true, true)
-	}
+	a.removeDocument(doc, true, true)
 	a.removePathReferences(validated)
 	a.ensureDocumentExists()
 	if err := a.store.Save(a.sess); err != nil {
-		return a.GetSession(), fmt.Errorf("persist session after deleting file: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("persist session after deleting file: %w", err)
 	}
 	a.refreshWindowTitle()
-	return a.GetSession(), nil
+	return a.sessionStateLocked(), nil
 }
 
 func (a *App) GetHistory(id string) []session.HistoryEntry {
-	doc := a.sess.Find(id)
-	if doc == nil {
+	store := a.historyStore(id)
+	if store == nil {
 		return []session.HistoryEntry{}
 	}
-	entries, err := a.store.ListHistory(doc.ID)
+	entries, err := store.ListHistory(id)
 	if err != nil {
 		return []session.HistoryEntry{}
 	}
@@ -781,15 +895,24 @@ func (a *App) GetHistory(id string) []session.HistoryEntry {
 }
 
 func (a *App) GetHistoryContent(id string, timestamp string) string {
-	doc := a.sess.Find(id)
-	if doc == nil {
+	store := a.historyStore(id)
+	if store == nil {
 		return ""
 	}
-	content, err := a.store.GetSnapshotContent(doc.ID, timestamp)
+	content, err := store.GetSnapshotContent(id, timestamp)
 	if err != nil {
 		return ""
 	}
 	return content
+}
+
+func (a *App) historyStore(id string) *session.Store {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
+	if a.sess == nil || a.sess.Find(id) == nil {
+		return nil
+	}
+	return a.store
 }
 
 func (a *App) RestoreVersion(id string, timestamp string) (SessionState, error) {
@@ -797,18 +920,18 @@ func (a *App) RestoreVersion(id string, timestamp string) (SessionState, error) 
 	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
 	if doc == nil {
-		return a.GetSession(), fmt.Errorf("note not found")
+		return a.sessionStateLocked(), fmt.Errorf("note not found")
 	}
 	content, err := a.store.GetSnapshotContent(doc.ID, timestamp)
 	if err != nil {
-		return a.GetSession(), err
+		return a.sessionStateLocked(), err
 	}
 	currentContent, err := a.store.ReadDraft(doc)
 	if err != nil {
-		return a.GetSession(), fmt.Errorf("read current content before restore: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("read current content before restore: %w", err)
 	}
 	if err := a.store.SaveSnapshot(doc.ID, currentContent, "restore"); err != nil {
-		return a.GetSession(), fmt.Errorf("protect current content before restore: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("protect current content before restore: %w", err)
 	}
 	before := *doc
 	if doc.SourceState != nil {
@@ -816,29 +939,31 @@ func (a *App) RestoreVersion(id string, timestamp string) (SessionState, error) 
 		before.SourceState = &state
 	}
 	if err := a.store.WriteDraft(doc, content); err != nil {
-		return a.GetSession(), fmt.Errorf("write restored content: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("write restored content: %w", err)
 	}
 	doc.Dirty = true
 	doc.UpdatedAt = time.Now()
 	if err := a.store.Save(a.sess); err != nil {
 		*doc = before
 		if rollbackErr := a.store.WriteDraft(doc, currentContent); rollbackErr != nil {
-			return a.GetSession(), fmt.Errorf("save restored session: %w; roll back draft: %v", err, rollbackErr)
+			return a.sessionStateLocked(), fmt.Errorf("save restored session: %w; roll back draft: %v", err, rollbackErr)
 		}
-		return a.GetSession(), fmt.Errorf("save restored session: %w", err)
+		return a.sessionStateLocked(), fmt.Errorf("save restored session: %w", err)
 	}
-	return a.GetSession(), nil
+	return a.sessionStateLocked(), nil
 }
 
 func (a *App) ToggleStar(id string) SessionState {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
 	if doc == nil || doc.Path == "" {
-		return a.GetSession()
+		return a.sessionStateLocked()
 	}
-	content, _ := a.store.ReadDraft(doc)
-	a.sess.ToggleBookmark(doc.Path, content)
+	// Saved bookmarks use the file name as their title.
+	a.sess.ToggleBookmark(doc.Path, "")
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
-	return a.GetSession()
+	return a.sessionStateLocked()
 }
 
 func (a *App) OpenPathFromBookmark(path string) (SessionState, error) {
@@ -852,22 +977,23 @@ func (a *App) CloseNote(id string) SessionState {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
 	if strings.TrimSpace(id) == "" || a.sess == nil {
-		return a.GetSession()
+		return a.sessionStateLocked()
 	}
 	doc := a.sess.Find(id)
 	if doc == nil || doc.Dirty {
-		return a.GetSession()
+		return a.sessionStateLocked()
 	}
 	a.removeDocument(doc, false, false)
 	a.ensureDocumentExists()
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
 	a.refreshWindowTitle()
-	goruntime.GC()
 	debug.FreeOSMemory()
-	return a.GetSession()
+	return a.sessionStateLocked()
 }
 
 func (a *App) RemoveRecent(path string) SessionState {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	filtered := a.sess.RecentFiles[:0]
 	for _, recent := range a.sess.RecentFiles {
 		if filepath.Clean(recent.Path) != filepath.Clean(path) {
@@ -876,7 +1002,7 @@ func (a *App) RemoveRecent(path string) SessionState {
 	}
 	a.sess.RecentFiles = filtered
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
-	return a.GetSession()
+	return a.sessionStateLocked()
 }
 
 func (a *App) DeleteNote(id string) SessionState {
@@ -884,15 +1010,14 @@ func (a *App) DeleteNote(id string) SessionState {
 	defer a.contentMu.Unlock()
 	target := a.sess.Find(id)
 	if target == nil || target.Path != "" {
-		return a.GetSession()
+		return a.sessionStateLocked()
 	}
 	a.removeDocument(target, true, true)
 	a.ensureDocumentExists()
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
 	a.refreshWindowTitle()
-	goruntime.GC()
 	debug.FreeOSMemory()
-	return a.GetSession()
+	return a.sessionStateLocked()
 }
 
 // DiscardNote is called after the frontend confirms that unsaved changes may
@@ -903,7 +1028,7 @@ func (a *App) DiscardNote(id string) SessionState {
 	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
 	if doc == nil {
-		return a.GetSession()
+		return a.sessionStateLocked()
 	}
 	if doc.Path == "" {
 		a.removeDocument(doc, true, true)
@@ -913,7 +1038,7 @@ func (a *App) DiscardNote(id string) SessionState {
 	a.ensureDocumentExists()
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
 	a.refreshWindowTitle()
-	return a.GetSession()
+	return a.sessionStateLocked()
 }
 
 func (a *App) removeDocument(target *session.Document, removeDraft bool, removeHistory bool) {
@@ -977,14 +1102,14 @@ func (a *App) ensureDocumentExists() {
 }
 
 func (a *App) refreshWindowTitle() {
-	if a.ctx == nil || a.sess == nil {
+	if a.window == nil || a.sess == nil {
 		return
 	}
 	title := brand.ProductName
 	if doc := a.sess.Active(); doc != nil {
 		title = brand.WindowTitle(doc.Title)
 	}
-	runtime.WindowSetTitle(a.ctx, title)
+	setDesktopTitle(a.window, title)
 }
 
 // GetFileInfo returns metadata about the active file for the info modal
@@ -1000,11 +1125,13 @@ type FileInfoResult struct {
 }
 
 func (a *App) GetFileInfo(id string) FileInfoResult {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
 	if doc == nil || doc.Path == "" {
 		return FileInfoResult{Name: "Untitled", Kind: "markdown", Label: "Markdown"}
 	}
-	kind, size := fileKindAndSize(doc.Path)
+	kind := fileKind(doc.Path)
 	labels := map[string]string{
 		"markdown": "Markdown", "text": "Text", "code": "Code",
 		"pdf": "PDF", "ebook": "Ebook", "office": "Office document",
@@ -1015,9 +1142,11 @@ func (a *App) GetFileInfo(id string) FileInfoResult {
 		label = "File"
 	}
 	modified := ""
+	var size int64
 	info, err := os.Stat(doc.Path)
 	if err == nil {
 		modified = info.ModTime().Format("2006-01-02 15:04:05")
+		size = info.Size()
 	}
 	return FileInfoResult{
 		Name:     filepath.Base(doc.Path),
@@ -1044,6 +1173,8 @@ func (a *App) OpenContainingFolder(path string) {
 }
 
 func (a *App) GetStoragePath() string {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	if a.store != nil {
 		return a.store.Root()
 	}
@@ -1103,7 +1234,7 @@ func (a *App) OpenURL(url string) {
 	if strings.TrimSpace(url) == "" {
 		return
 	}
-	runtime.BrowserOpenURL(a.ctx, url)
+	a.recordBackgroundError("open browser", a.desktop.Browser.OpenURL(url))
 }
 
 func openDir(dir string) {
@@ -1135,6 +1266,8 @@ func (a *App) OpenExternalPath(path string) {
 }
 
 func (a *App) ReorderNotes(ids []string) SessionState {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
 	byID := make(map[string]*session.Document, len(a.sess.Documents))
 	for _, doc := range a.sess.Documents {
 		byID[doc.ID] = doc
@@ -1153,19 +1286,7 @@ func (a *App) ReorderNotes(ids []string) SessionState {
 	}
 	a.sess.Documents = reordered
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
-	return a.GetSession()
-}
-
-func fileKindAndSize(path string) (string, int64) {
-	if strings.TrimSpace(path) == "" {
-		return "markdown", 0
-	}
-	info, err := os.Stat(path)
-	size := int64(0)
-	if err == nil {
-		size = info.Size()
-	}
-	return fileKind(path), size
+	return a.sessionStateLocked()
 }
 
 func fileKind(path string) string {
