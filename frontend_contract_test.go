@@ -2,10 +2,73 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
 	"markpad/internal/session"
 )
+
+func TestSessionSnapshotTracksFilesAndBookmarkAliases(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "source.md")
+	alias := filepath.Join(dir, "alias.md")
+	if err := os.WriteFile(path, []byte("note"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	sess := &session.Session{}
+	sess.AddFile(path, "note")
+	sess.BookmarkFile(alias, "")
+	sess.AddRecent(path)
+	app := &App{sess: sess}
+
+	got := app.GetSession()
+	if !got.Notes[0].Star || got.Notes[0].Size != 4 || got.Favorites[0].Size != 4 || got.Recents[0].Missing {
+		t.Fatalf("unexpected live file snapshot: %+v", got)
+	}
+	if err := os.Rename(path, filepath.Join(dir, "moved.md")); err != nil {
+		t.Fatal(err)
+	}
+	got = app.GetSession()
+	if got.Notes[0].Star || got.Notes[0].Size != 0 || got.Favorites[0].Size != 0 || !got.Recents[0].Missing {
+		t.Fatalf("unexpected snapshot after moving the file: %+v", got)
+	}
+}
+
+func TestSessionSnapshotDuringDraftEdits(t *testing.T) {
+	store, err := session.NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := session.NewDocument("", "Starting text")
+	id := doc.ID
+	app := &App{store: store, sess: &session.Session{ActiveID: id, Documents: []*session.Document{doc}}}
+	var workers sync.WaitGroup
+	workers.Go(func() {
+		for range 30 {
+			app.MarkDirty(id)
+			if err := app.UpdateContent(id, "# Edited text", true); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	workers.Go(func() {
+		for range 30 {
+			state := app.GetSession()
+			if state.ActiveID != id || len(state.Notes) != 1 || state.Notes[0].ID != id {
+				t.Errorf("invalid session during editing: %+v", state)
+			}
+		}
+	})
+	workers.Wait()
+	if state := app.GetSession(); state.Notes[0].Title != "Edited text" || !state.Notes[0].Dirty {
+		t.Fatalf("final snapshot did not retain the edit: %+v", state)
+	}
+}
 
 func TestEmptySessionUsesFrontendSafeArrays(t *testing.T) {
 	app := NewApp()

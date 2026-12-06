@@ -199,6 +199,18 @@ function ModalLayer({
     body = (
       <div className="space-y-3">
         <section>
+          <h3 className="font-bold">0.15.0 · Native runtime upgrade</h3>
+          <p>
+            Quillpane now uses Wails 3 and the system webview. Notes, settings, recovery drafts, and
+            history keep their existing storage. Large heading-heavy Markdown previews render
+            sooner, and diagrams load on demand on Linux and Windows.
+          </p>
+          <p>
+            Turn on Smart quotes in Settings → Writing to type curly quotation marks and
+            apostrophes. The Linux AppImage launches again.
+          </p>
+        </section>
+        <section>
           <h3 className="font-bold">0.14.4 · Safer reloads & updates</h3>
           <p>
             See when an open file changes outside Quillpane, keep editing safely or reload the disk
@@ -458,7 +470,7 @@ function App() {
 
   const loadDocument = useCallback(
     async (session: SessionState, status?: string) => {
-      const content = await client.activeContent();
+      const content = await client.content(session.activeId);
       dispatch({ type: "document", session, content });
       setActiveDirty(session.notes.find((note) => note.id === session.activeId)?.dirty ?? false);
       setFindOpen(false);
@@ -472,7 +484,8 @@ function App() {
     let timer: ReturnType<typeof setTimeout>;
     const boot = async () => {
       try {
-        const [session, content] = await Promise.all([client.session(), client.activeContent()]);
+        const session = await client.session();
+        const content = await client.content(session.activeId);
         if (!cancelled) {
           dispatch({ type: "loaded", session, content });
           setActiveDirty(
@@ -950,6 +963,7 @@ function App() {
     dismiss: () => {
       setPaletteOpen(false);
       setSettingsOpen(false);
+      setHistoryOpen(false);
       setModal(undefined);
       setContextMenu(undefined);
       setCloseCandidate(undefined);
@@ -1021,38 +1035,13 @@ function App() {
   useEffect(() => {
     const runtime = window.runtime;
     if (!runtime) return;
-    const names = [
-      "new",
-      "open",
-      "save",
-      "saveas",
-      "close",
-      "undo",
-      "redo",
-      "toggleview",
-      "nextfile",
-      "previousfile",
-      "vieweditor",
-      "viewsplit",
-      "viewpreview",
-      "togglesidebar",
-      "find",
-      "history",
-      "zoomin",
-      "zoomout",
-      "zoomreset",
-      "textzoomin",
-      "textzoomout",
-      "textzoomreset",
-      "preferences",
-      "fileinfo",
-      "changelog",
-      "help",
-      "about",
+    const cancel = [
+      runtime.EventsOn("menu:action", (name) => {
+        if (typeof name === "string" && Object.hasOwn(actionsRef.current, name)) {
+          void actionsRef.current[name]?.();
+        }
+      }),
     ];
-    const cancel = names.map((name) =>
-      runtime.EventsOn(`menu:${name}`, () => void actionsRef.current[name]?.()),
-    );
     cancel.push(
       runtime.EventsOn("secondInstance", async () => {
         await workspace.current?.flush();
@@ -1076,7 +1065,10 @@ function App() {
         );
       })();
     }, true);
-    return () => cancel.forEach((off) => off?.());
+    return () => {
+      cancel.forEach((off) => off?.());
+      runtime.OnFileDropOff?.();
+    };
   }, [loadDocument, showQuitDialog]);
 
   useEffect(() => {
@@ -1307,6 +1299,7 @@ function App() {
               initialContent={state.content}
               viewMode={state.viewMode}
               textSize={preferences.textSize}
+              smartQuotes={preferences.smartQuotes}
               themeKey={`${preferences.palette}-${preferences.themeMode}-${prefersDark}`}
               findOpen={findOpen}
               onCloseFind={() => setFindOpen(false)}
@@ -1353,15 +1346,17 @@ function App() {
         </main>
       </div>
 
-      <CommandPalette
-        open={paletteOpen}
-        scope={paletteScope}
-        notes={state.session.notes}
-        activeId={state.session.activeId}
-        actions={paletteActions}
-        onClose={() => setPaletteOpen(false)}
-        onActivate={(id) => void activate(id)}
-      />
+      {paletteOpen ? (
+        <CommandPalette
+          key={paletteScope}
+          scope={paletteScope}
+          notes={state.session.notes}
+          activeId={state.session.activeId}
+          actions={paletteActions}
+          onClose={() => setPaletteOpen(false)}
+          onActivate={(id) => void activate(id)}
+        />
+      ) : null}
       {tourOpen && <ProductTour onClose={() => setTourOpen(false)} />}
       <ModalLayer
         modal={modal}

@@ -5,11 +5,11 @@ import tailwind from "bun-plugin-tailwind";
 
 await rm(new URL("./dist", import.meta.url), { force: true, recursive: true });
 
-// WebView2 supports local classic scripts. Keep WebKitGTK's proven single-entry
-// path until the separate renderer has also passed a native Linux window test.
+// Keep a single ES-module entry and defer diagrams as a local classic script
+// on the platforms where that path has passed native testing.
 let diagramScript = "";
 const targetPlatform = process.env.QUILLPANE_BUILD_PLATFORM ?? process.platform;
-if (targetPlatform === "win32") {
+if (targetPlatform === "win32" || targetPlatform === "linux") {
   const diagrams = await Bun.build({
     entrypoints: ["./src/preview/mermaid-runtime.ts"],
     outdir: "./dist",

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Markdown Task Board with List and Calendar | Quillpane</title>
+    <meta name="description" content="Turn a Markdown checklist into an offline task board. Download a working .md template and organize tasks with columns, tags, due dates, and a calendar." />
+    <link rel="canonical" href="https://quillpane.shreyam1008.com.np/markdown-task-board/" />
+    <link rel="icon" href="../favicon.svg?v=original-mark" type="image/svg+xml" />
+    <link rel="stylesheet" href="../styles.css" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Quillpane" />
+    <meta property="og:title" content="A task board that fits in one Markdown file" />
+    <meta property="og:description" content="Try a working Markdown template with a board, list, due dates, tags, and calendar. Your plan stays in a file you can open anywhere." />
+    <meta property="og:url" content="https://quillpane.shreyam1008.com.np/markdown-task-board/" />
+    <meta property="og:image" content="https://quillpane.shreyam1008.com.np/photo/quillpane-tasks-board.png" />
+    <meta property="og:image:alt" content="Quillpane displaying workflow columns, tagged tasks, and due dates from a Markdown file." />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body class="bg-bg text-ink font-sans antialiased">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="border-b border-line">
+      <nav aria-label="Main" class="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-4">
+        <a class="flex items-center gap-2 font-bold" href="../"><img src="../favicon.svg?v=original-mark" width="32" height="32" alt="" />Quillpane</a>
+        <a class="text-sm text-accent font-semibold hover:underline" href="../#downloads">Downloads</a>
+      </nav>
+    </header>
+    <main id="main" class="max-w-4xl mx-auto px-5 sm:px-6 py-10 sm:py-14" tabindex="-1">
+      <article>
+        <p class="eyebrow">Sample file and quick start</p>
+        <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight mt-3">Make a task board in one Markdown file</h1>
+        <p class="text-lg text-muted mt-4">Plan a week, track a small project, or give a growing checklist some structure. Quillpane shows the same <code>.md</code> file as a board, list, and calendar. Move a card or change a date in the app and save it back to that file.</p>
+        <div class="flex flex-wrap gap-3 mt-5">
+          <a class="primary-link" href="../examples/This-week.md" download>Download the Markdown template</a>
+          <a class="secondary-link" href="../#downloads">Get Quillpane</a>
+        </div>
+        <figure class="mt-7">
+          <img class="app-shot" src="../photo/quillpane-tasks-board.png" width="1440" height="900" alt="Markdown task board with Backlog, To do, Today and Done columns in Quillpane" />
+          <figcaption class="text-sm text-muted mt-2">Categories become columns; tags and due dates travel with the tasks.</figcaption>
+        </figure>
+        <section class="mt-8">
+          <h2 class="text-2xl font-bold">Try it with your next weekly plan</h2>
+          <ol class="list-decimal pl-5 space-y-3 mt-3">
+            <li>Open the sample file in the desktop app, or choose <strong>New → Task board</strong> to start fresh. Existing notes stay in ordinary Markdown mode unless they opt in.</li>
+            <li>Add a few tasks in <strong>Backlog</strong>. Move your next steps to <strong>Today</strong>, and add a tag such as Work or Personal. A tag can stay the same when you move a card to another column.</li>
+            <li>Give one task a due date. Switch to <strong>Calendar</strong> and select that day to see its agenda. Use the list when you want to scan tasks across columns.</li>
+            <li>Save the board. Reopen it in Quillpane later, or inspect it in any text editor. The checkboxes are readable Markdown, and Quillpane stores task details in comments.</li>
+          </ol>
+        </section>
+        <section class="mt-8">
+          <h2 class="text-2xl font-bold">What the file looks like</h2>
+          <p class="text-muted mt-3">The first two comments opt into task and workflow views. Below them are ordinary Markdown checkboxes. The example download also includes custom columns, tags, descriptions, and sample dates.</p>
+          <pre class="mt-4 p-4 bg-paper border border-line rounded-xl overflow-x-auto text-sm"><code>&lt;!-- quillpane:tasks --&gt;
+&lt;!-- quillpane:workflow --&gt;
+# This week
+
+- [ ] Outline the first draft &lt;!-- category: Today --&gt;
+- [x] Collect ideas &lt;!-- category: Done --&gt;</code></pre>
+          <p class="text-muted mt-4">Calendar dates help you plan locally. Quillpane does not send reminders or sync boards between devices.</p>
+        </section>
+        <p class="mt-6"><a class="text-accent underline" href="https://github.com/shreyam1008/markpad/blob/main/docs/tasks.md">Read the task-file reference</a> · <a class="text-accent underline" href="../markdown-editor-windows/">Set up Quillpane on Windows</a></p>
+      </article>
+    </main>
+    <footer class="border-t border-line px-5 py-6 text-center text-sm text-muted">
+      <a class="text-accent underline" href="../">Quillpane home</a> · <a class="text-accent underline" href="../privacy.html">Privacy</a>
+    </footer>
+  </body>
+</html>

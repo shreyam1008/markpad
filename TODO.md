@@ -1,5 +1,15 @@
 # TODO
 
+## 0.15.0 — Native runtime upgrade
+
+- [x] Adopt Wails 3 services, generated TypeScript bindings, typed events, and native window APIs.
+- [x] Keep the legacy file paths, executable name, and WebView origins.
+- [x] Carry the optimized preview, draft, file-switching and history paths into the release build.
+- [x] Test against the published 0.14.4 executable on Linux and Windows.
+- [x] Test Markdown rendering and relative second launch under strict Snap confinement.
+- [ ] Verify packaged upgrades on Windows, macOS, and strict Snap before publication.
+- [ ] Record published or submitted versions for each distribution channel.
+
 ## Completed (v0.14.3)
 
 - [x] Inline task filtering and highlighted matches without a sidebar

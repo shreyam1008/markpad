@@ -19,6 +19,7 @@ import { exceedsHighlightLimit, findText } from "../preview/text-blocks";
 import { client } from "../workspace/client";
 import {
   editorStats,
+  fileExtension,
   fileType,
   formatBytes,
   imageMime,
@@ -27,6 +28,7 @@ import {
   typeLabel,
 } from "../workspace/documents";
 import { DraftSync, ReadPositionSync } from "../workspace/draft-sync";
+import { smartQuote } from "../workspace/smart-quotes";
 import { isTaskDocument } from "../workspace/tasks";
 import type {
   NoteInfo,
@@ -107,6 +109,7 @@ interface Props {
   initialContent: string;
   viewMode: ViewMode;
   textSize: number;
+  smartQuotes: boolean;
   themeKey: string;
   findOpen: boolean;
   onCloseFind(): void;
@@ -383,6 +386,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       initialContent,
       viewMode,
       textSize,
+      smartQuotes,
       themeKey,
       findOpen,
       onCloseFind,
@@ -466,6 +470,11 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     const historyIndex = useRef(0);
     const resizing = useRef(false);
     const type = fileType(note?.path, note?.kind);
+    const extension = fileExtension(note?.path || note?.title);
+    const smartQuotesEnabled =
+      smartQuotes &&
+      ((type === "md" && extension !== "mdx") ||
+        (type === "text" && (!note?.path || extension === "txt")));
     const readOnly = isReadOnly(type);
     const readDraft = useCallback(
       () => ({ content: contentRef.current, dirty: dirtyRef.current }),
@@ -503,20 +512,22 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           const conflict = await client.checkExternalChange(note.id);
           if (!active) return;
           if (!conflict) {
-            externalChangeKey.current = "";
-            setExternalChange(undefined);
-            setExternalChangeHidden(false);
-            setExternalChangeError("");
+            if (externalChangeKey.current) {
+              externalChangeKey.current = "";
+              setExternalChange(undefined);
+              setExternalChangeHidden(false);
+              setExternalChangeError("");
+            }
             return;
           }
           const key = `${conflict.kind}\0${conflict.path}\0${conflict.modified}`;
           if (externalChangeKey.current !== key) {
             externalChangeKey.current = key;
+            setExternalChange(conflict);
             setExternalChangeHidden(false);
             setExternalChangeError("");
             onStatus("File changed outside Quillpane");
           }
-          setExternalChange(conflict);
         } catch {
           // A transient read or permission error must not interrupt editing;
           // Save still presents the authoritative conflict when needed.
@@ -1198,6 +1209,28 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                       )
                     }
                     onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing || event.defaultPrevented || readOnly)
+                        return;
+                      if (smartQuotesEnabled && !event.altKey && !event.ctrlKey && !event.metaKey) {
+                        const input = event.currentTarget;
+                        const inserted = smartQuote(
+                          event.key,
+                          input.value,
+                          input.selectionStart,
+                          type === "md",
+                        );
+                        if (inserted) {
+                          event.preventDefault();
+                          input.setRangeText(
+                            inserted,
+                            input.selectionStart,
+                            input.selectionEnd,
+                            "end",
+                          );
+                          changeContent(input.value, input.selectionStart, input.selectionEnd);
+                          return;
+                        }
+                      }
                       if (event.key === "Tab") {
                         event.preventDefault();
                         const input = event.currentTarget;

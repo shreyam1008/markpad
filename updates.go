@@ -15,8 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 const releasesURL = "https://github.com/shreyam1008/markpad/releases/latest"
@@ -205,11 +203,11 @@ func (a *App) restartAfterUpdate() error {
 		return fmt.Errorf("start application restart: %w", err)
 	}
 	go func() { _ = handoff.Wait() }()
-	if a.ctx != nil {
+	if a.desktop != nil {
 		a.quitConfirmed.Store(true)
 		go func() {
 			time.Sleep(250 * time.Millisecond)
-			wailsruntime.Quit(a.ctx)
+			a.desktop.Quit()
 		}()
 	}
 	return nil
@@ -224,11 +222,11 @@ func (a *App) installWindowsUpdate(source string) error {
 		return fmt.Errorf("start Windows installer: %w", err)
 	}
 	go func() { _ = handoff.Wait() }()
-	if a.ctx != nil {
+	if a.desktop != nil {
 		a.quitConfirmed.Store(true)
 		go func() {
 			time.Sleep(250 * time.Millisecond)
-			wailsruntime.Quit(a.ctx)
+			a.desktop.Quit()
 		}()
 	}
 	return nil
@@ -288,7 +286,7 @@ func managedUpdateChannel() string {
 
 // CheckForUpdates is explicitly requested from Help; no document data is sent.
 func (a *App) CheckForUpdates() (UpdateInfo, error) {
-	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(a.desktop.Context(), 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/shreyam1008/markpad/releases/latest", nil)
 	if err != nil {
@@ -310,7 +308,7 @@ func (a *App) CheckForUpdates() (UpdateInfo, error) {
 	return info, err
 }
 
-type updateProgress struct {
+type UpdateProgress struct {
 	Phase   string `json:"phase"`
 	Percent int    `json:"percent"`
 }
@@ -373,7 +371,7 @@ func (a *App) DownloadAndOpenUpdate() (string, error) {
 	if info.Asset == "" || info.Size <= 0 || info.Size > 150<<20 || len(info.Digest) != 71 {
 		return "", fmt.Errorf("no verified installer is available for this platform")
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(a.desktop.Context(), 5*time.Minute)
 	defer cancel()
 	url := "https://github.com/shreyam1008/markpad/releases/download/v" + info.Latest + "/" + info.Asset
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -408,7 +406,7 @@ func (a *App) DownloadAndOpenUpdate() (string, error) {
 	}
 	defer os.Remove(file.Name())
 	report := func(percent int) {
-		wailsruntime.EventsEmit(a.ctx, "update:progress", updateProgress{"Downloading", percent})
+		a.emit("update:progress", UpdateProgress{"Downloading", percent})
 	}
 	report(0)
 	progress := &downloadProgress{total: info.Size, report: report}
@@ -440,9 +438,9 @@ func (a *App) DownloadAndOpenUpdate() (string, error) {
 	if a.unsavedDocumentCount() > 0 {
 		return "", fmt.Errorf("save your open documents before installing the update")
 	}
-	wailsruntime.EventsEmit(a.ctx, "update:progress", updateProgress{"Starting installer", 100})
+	a.emit("update:progress", UpdateProgress{"Starting installer", 100})
 	if runtime.GOOS == "linux" {
-		wailsruntime.EventsEmit(a.ctx, "update:progress", updateProgress{"Installing update; authorize the system prompt if shown", 100})
+		a.emit("update:progress", UpdateProgress{"Installing update; authorize the system prompt if shown", 100})
 		if err := installLinuxUpdate(ctx, destination, info.Asset); err != nil {
 			return "", err
 		}
@@ -454,7 +452,7 @@ func (a *App) DownloadAndOpenUpdate() (string, error) {
 	var command *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		wailsruntime.EventsEmit(a.ctx, "update:progress", updateProgress{"Installing update; authorize Windows if prompted", 100})
+		a.emit("update:progress", UpdateProgress{"Installing update; authorize Windows if prompted", 100})
 		if err := a.installWindowsUpdate(destination); err != nil {
 			return "", fmt.Errorf("installer downloaded but could not start: %w", err)
 		}

@@ -14,6 +14,7 @@ export type FuzzyMatch = {
 };
 
 export interface PaletteFileMatch {
+  taskBoard?: boolean;
   id: string;
   title: string;
   category: string;
@@ -24,9 +25,12 @@ export interface PaletteFileMatch {
 }
 
 export function fuzzyMatch(query: string, value: string): FuzzyMatch | null {
-  const needle = query.replace(/\s+/g, "").toLocaleLowerCase();
-  const haystack = value.toLocaleLowerCase();
+  return matchNeedle(query.replace(/\s+/g, "").toLocaleLowerCase(), value);
+}
+
+function matchNeedle(needle: string, value: string): FuzzyMatch | null {
   if (!needle) return { score: 0, indices: [] };
+  const haystack = value.toLocaleLowerCase();
 
   const indices: number[] = [];
   let cursor = 0;
@@ -65,8 +69,9 @@ export function rankPaletteFiles(
   limit = 60,
 ): PaletteFileMatch[] {
   const matches: PaletteFileMatch[] = [];
+  const needle = query.replace(/\s+/g, "").toLocaleLowerCase();
 
-  if (!query.trim()) {
+  if (!needle) {
     const orderedNotes = [...notes].sort((left, right) => {
       if (left.id === activeId) return -1;
       if (right.id === activeId) return 1;
@@ -75,6 +80,7 @@ export function rankPaletteFiles(
     for (const note of orderedNotes) {
       if (matches.length >= limit) return matches;
       matches.push({
+        taskBoard: note.taskBoard,
         id: `document.${note.id}`,
         title: note.title || "Untitled",
         category: note.id === activeId ? "Current file" : note.path ? note.path : "Unsaved draft",
@@ -90,13 +96,14 @@ export function rankPaletteFiles(
   for (const note of notes) {
     const title = note.title || "Untitled";
     const category = note.id === activeId ? "Current file" : note.path || "Unsaved draft";
-    const titleMatch = fuzzyMatch(query, title);
+    const titleMatch = matchNeedle(needle, title);
     // Search what the user can identify: the visible name and, for saved notes,
     // its path. Status labels such as "Current file" are display metadata and
     // must not create surprising filename matches.
-    const fullMatch = titleMatch ?? (note.path ? fuzzyMatch(query, note.path) : null);
+    const fullMatch = titleMatch ?? (note.path ? matchNeedle(needle, note.path) : null);
     if (!fullMatch) continue;
     matches.push({
+      taskBoard: note.taskBoard,
       id: `document.${note.id}`,
       title,
       category,

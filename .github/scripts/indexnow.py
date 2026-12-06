@@ -11,7 +11,12 @@ from urllib.request import Request, urlopen
 HOST = "quillpane.shreyam1008.com.np"
 BASE = f"https://{HOST}/"
 KEY = "78d46b02e1f9476d8653e824a0a51c29"
-PAGES = {"index.html": BASE, "privacy.html": BASE + "privacy.html"}
+PAGES = {
+    "index.html": BASE,
+    "markdown-editor-windows/index.html": BASE + "markdown-editor-windows/",
+    "markdown-task-board/index.html": BASE + "markdown-task-board/",
+    "privacy.html": BASE + "privacy.html",
+}
 MARKER = ".well-known/indexnow-deployment.json"
 
 

@@ -1,6 +1,21 @@
 # Publication execution checklist
 
-Updated: 2026-09-18. Existing logo and compatibility identifiers stay unchanged.
+Updated: 2026-12-06. Existing logo and compatibility identifiers stay unchanged.
+
+## Local release candidate: 0.15.0
+
+Linux and Windows executable upgrades from published 0.14.4 were tested
+with isolated profiles. The Debian package installs and removes, the
+AppImage launches, and the strict Snap renders Markdown and delivers a
+second-instance file open in an Ubuntu guest. Windows setup and MSIX were
+built, and the MSIX manifest and executable were checked with MakeAppx.
+Native macOS testing, including Finder open and the installer, remains
+outstanding. Packaged Windows and Snap upgrades still need a test.
+
+The website-only candidate uses published 0.14.2 downloads and the existing
+signed APT tree. Source for the 0.15.0 website is paired with that release's
+download versions. This candidate has no public tag, deployment, or store
+submission. The prior channel records below describe those releases.
 
 ## GitHub-only patch: 0.14.4
 

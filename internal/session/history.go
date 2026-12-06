@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,13 +18,27 @@ const (
 	snapshotSuffix = ".json"
 )
 
-type Snapshot struct {
+type snapshotMetadata struct {
 	Timestamp time.Time `json:"timestamp"`
 	Source    string    `json:"source"`
 	Bytes     int       `json:"bytes"`
 	Lines     int       `json:"lines"`
 	Preview   string    `json:"preview"`
-	Content   string    `json:"content,omitempty"`
+}
+
+type Snapshot struct {
+	snapshotMetadata
+	Content string `json:"content,omitempty"`
+}
+
+// Validate the field without decoding or retaining a copy of the snapshot body.
+type skippedSnapshotContent struct{}
+
+func (skippedSnapshotContent) UnmarshalJSON(data []byte) error {
+	if data[0] == '"' || bytes.Equal(data, []byte("null")) {
+		return nil
+	}
+	return fmt.Errorf("snapshot content must be text")
 }
 
 type HistoryEntry struct {
@@ -52,22 +67,15 @@ func (s *Store) SaveSnapshot(docID string, content string, source string) error 
 	if err != nil {
 		return err
 	}
-	lines := 1
-	for _, c := range content {
-		if c == '\n' {
-			lines++
-		}
-	}
-
-	preview := snapshotPreview(content)
-
 	snap := Snapshot{
-		Timestamp: now,
-		Source:    source,
-		Bytes:     len(content),
-		Lines:     lines,
-		Preview:   preview,
-		Content:   content,
+		snapshotMetadata: snapshotMetadata{
+			Timestamp: now,
+			Source:    source,
+			Bytes:     len(content),
+			Lines:     1 + strings.Count(content, "\n"),
+			Preview:   snapshotPreview(content),
+		},
+		Content: content,
 	}
 
 	data, err := json.MarshalIndent(snap, "", "  ")
@@ -76,7 +84,7 @@ func (s *Store) SaveSnapshot(docID string, content string, source string) error 
 	}
 
 	filename := fmt.Sprintf("%d%s", now.UnixNano(), snapshotSuffix)
-	if err := atomicWrite(filepath.Join(dir, filename), data, 0o644); err != nil {
+	if err := atomicWrite(filepath.Join(dir, filename), bytes.NewReader(data), 0o644); err != nil {
 		return err
 	}
 
@@ -127,13 +135,7 @@ func (s *Store) ListHistory(docID string) ([]HistoryEntry, error) {
 	}
 
 	now := time.Now()
-	var result []HistoryEntry
-
-	type fileSnap struct {
-		name string
-		snap Snapshot
-	}
-	var snaps []fileSnap
+	snaps := make([]snapshotMetadata, 0, len(entries))
 
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), snapshotSuffix) {
@@ -143,25 +145,29 @@ func (s *Store) ListHistory(docID string) ([]HistoryEntry, error) {
 		if err != nil {
 			continue
 		}
-		var snap Snapshot
+		var snap struct {
+			snapshotMetadata
+			Content skippedSnapshotContent `json:"content"`
+		}
 		if err := json.Unmarshal(data, &snap); err != nil {
 			continue
 		}
-		snaps = append(snaps, fileSnap{name: entry.Name(), snap: snap})
+		snaps = append(snaps, snap.snapshotMetadata)
 	}
 
 	sort.Slice(snaps, func(i, j int) bool {
-		return snaps[i].snap.Timestamp.After(snaps[j].snap.Timestamp)
+		return snaps[i].Timestamp.After(snaps[j].Timestamp)
 	})
 
-	for _, fs := range snaps {
+	result := make([]HistoryEntry, 0, len(snaps))
+	for _, snap := range snaps {
 		result = append(result, HistoryEntry{
-			Timestamp: fs.snap.Timestamp.Format(time.RFC3339Nano),
-			Source:    fs.snap.Source,
-			Bytes:     fs.snap.Bytes,
-			Lines:     fs.snap.Lines,
-			Preview:   fs.snap.Preview,
-			TimeAgo:   timeAgo(now, fs.snap.Timestamp),
+			Timestamp: snap.Timestamp.Format(time.RFC3339Nano),
+			Source:    snap.Source,
+			Bytes:     snap.Bytes,
+			Lines:     snap.Lines,
+			Preview:   snap.Preview,
+			TimeAgo:   timeAgo(now, snap.Timestamp),
 		})
 	}
 
@@ -170,30 +176,37 @@ func (s *Store) ListHistory(docID string) ([]HistoryEntry, error) {
 
 func (s *Store) GetSnapshotContent(docID string, timestamp string) (string, error) {
 	dir := s.historyDir(docID)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
-	}
-
 	ts, err := time.Parse(time.RFC3339Nano, timestamp)
 	if err != nil {
 		return "", fmt.Errorf("invalid timestamp: %w", err)
 	}
-
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), snapshotSuffix) {
-			continue
-		}
-		data, readErr := os.ReadFile(filepath.Join(dir, entry.Name()))
-		if readErr != nil {
-			continue
+	filename := strconv.FormatInt(ts.UnixNano(), 10) + snapshotSuffix
+	read := func(name string) (string, bool) {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return "", false
 		}
 		var snap Snapshot
-		if json.Unmarshal(data, &snap) != nil {
+		if json.Unmarshal(data, &snap) != nil || !snap.Timestamp.Equal(ts) {
+			return "", false
+		}
+		return snap.Content, true
+	}
+	if content, ok := read(filename); ok {
+		return content, nil
+	}
+
+	// Older imported histories can use names that differ from the timestamp in JSON.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Name() == filename || !strings.HasSuffix(entry.Name(), snapshotSuffix) {
 			continue
 		}
-		if snap.Timestamp.Equal(ts) {
-			return snap.Content, nil
+		if content, ok := read(entry.Name()); ok {
+			return content, nil
 		}
 	}
 

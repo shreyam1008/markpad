@@ -131,7 +131,28 @@ renderer.code = function (token: Tokens.Code) {
 marked.setOptions({ renderer, gfm: true, breaks: false });
 
 export function parseMarkdown(content: string): string {
-  return marked.parse(content) as string;
+  const chunkSize = 2_048;
+  if (content.length < 65_536 || /<|\[|`{3,}|~{3,}/.test(content)) {
+    return marked.parse(content) as string;
+  }
+
+  // WebKit's lexer can spend seconds repeatedly tokenizing the tail of a
+  // heading-heavy note. An unindented ATX heading starts a new block. Unless
+  // HTML, fences, or references may span that boundary, give Marked shorter
+  // inputs and keep its existing renderer and the single sanitization pass.
+  const heading = /\n(?=#{1,6}(?:[ \t]|\r?\n|$))/g;
+  const html: string[] = [];
+  let start = 0;
+  while (start + chunkSize < content.length) {
+    heading.lastIndex = start + chunkSize - 1;
+    const next = heading.exec(content);
+    if (!next) break;
+    const end = next.index + 1;
+    html.push(marked.parse(content.slice(start, end)) as string);
+    start = end;
+  }
+  html.push(marked.parse(content.slice(start)) as string);
+  return html.join("");
 }
 
 export function renderMarkdown(content: string): string {
@@ -143,7 +164,7 @@ export function renderMarkdown(content: string): string {
         ADD_ATTR: ["target", "rel"],
         RETURN_DOM_FRAGMENT: true,
       });
-      return groupMarkdownPreview(fragment);
+      return fragment ? groupMarkdownPreview(fragment) : "";
     }
     return DOMPurify.sanitize(parsed, {
       USE_PROFILES: { html: true },

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 
-import { normalizeRegisterableHotkey, validateHotkey } from "@tanstack/react-hotkeys";
+import { normalizeHotkey, validateHotkey } from "@tanstack/react-hotkeys";
 
 import { SHORTCUTS, shortcutLabel } from "../src/shortcuts";
 
@@ -9,7 +9,7 @@ describe("unified shortcuts", () => {
   test("keeps every TanStack registration valid and uniquely identified", () => {
     expect(new Set(SHORTCUTS.map(({ id }) => id)).size).toBe(SHORTCUTS.length);
     for (const definition of SHORTCUTS) {
-      const normalized = normalizeRegisterableHotkey(definition.hotkey);
+      const normalized = normalizeHotkey(definition.hotkey);
       expect(validateHotkey(normalized).valid, `${definition.id}: ${normalized}`).toBe(true);
     }
   });

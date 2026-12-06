@@ -98,6 +98,7 @@ await act(async () => {
       initialContent: backendContent,
       viewMode: "markdown",
       textSize: 16,
+      smartQuotes: true,
       themeKey: "light",
       findOpen: false,
       onCloseFind: noop,
@@ -177,8 +178,24 @@ assert.equal(
 );
 assert.equal(backendDirty, true, "the retried recovery remains unsaved");
 assert.equal(handle.current!.getContent(), retryContent, "flush never replaces the editor source");
+const input = window.document.querySelector("textarea")!;
+await act(async () => {
+  input.setSelectionRange(input.value.length, input.value.length);
+  const apostrophe = new window.KeyboardEvent("keydown", {
+    key: "'",
+    bubbles: true,
+    cancelable: true,
+  });
+  input.dispatchEvent(apostrophe);
+  assert.equal(apostrophe.defaultPrevented, true);
+  assert.equal(input.selectionStart, retryContent.length + 1);
+  await handle.current!.flush();
+});
+assert.equal(backendContent, `${retryContent}’`, "typed smart punctuation reaches recovery");
+await act(async () => handle.current!.undo());
+assert.equal(handle.current!.getContent(), retryContent, "smart punctuation uses normal undo");
 await act(async () => {
   root.unmount();
 });
 await window.happyDOM.close();
-console.log("Workspace DOM: clean flush, delayed save edits, and visible recovery retry passed");
+console.log("Workspace DOM: clean flush, delayed save, recovery retry, and smart quotes passed");

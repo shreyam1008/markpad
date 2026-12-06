@@ -3,40 +3,101 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"runtime/debug"
 	"strings"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/menu"
-	"github.com/wailsapp/wails/v2/pkg/menu/keys"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"markpad/internal/brand"
 )
 
-const Version = "0.14.4"
+const Version = "0.15.0"
 
 // Linker-overridable for isolated QA builds; releases always use the brand contract default.
 var singleInstanceID = brand.SingleInstanceID
 
-func nativeApplicationMenu(goos string, appMenu *menu.Menu) *menu.Menu {
+// The isolated Windows profiling build can supply WebView2 debugging options.
+var windowsOptions application.WindowsOptions
+
+const snapApplicationID = "io.github.markpad"
+const includesExecutable = "includesExecutable"
+
+func init() {
+	application.RegisterEvent[application.Void]("secondInstance")
+	application.RegisterEvent[int]("app:quit-requested")
+	application.RegisterEvent[[]string]("app:files-dropped")
+	application.RegisterEvent[string]("menu:action")
+	application.RegisterEvent[UpdateProgress]("update:progress")
+}
+
+func nativeApplicationMenu(goos string, app *App) *application.Menu {
 	if goos == "linux" {
 		return nil
 	}
-	return appMenu
+	return desktopMenu(app)
 }
 
-func nativeDragAndDrop(goos string) *options.DragAndDrop {
-	return &options.DragAndDrop{
-		EnableFileDrop: true,
-		// On GTK this removes the entire drop destination, including in-app
-		// task/column drops. Wails' file-drop listener already prevents file
-		// navigation while leaving internal HTML drags alone.
-		DisableWebViewDrop: goos != "linux",
+func nativeWindowOptions(goos string) application.WebviewWindowOptions {
+	window := application.WebviewWindowOptions{
+		Title:                      brand.ProductName,
+		Width:                      1180,
+		Height:                     760,
+		MinWidth:                   720,
+		MinHeight:                  480,
+		Frameless:                  true,
+		BackgroundColour:           application.NewRGB(240, 243, 240),
+		EnableFileDrop:             true,
+		DefaultContextMenuDisabled: true,
 	}
+	if goos == "linux" || goos == "darwin" {
+		// Keep the v2 WebKit origin so existing localStorage is visible.
+		// Windows retains http://wails.localhost/ in both Wails versions.
+		window.URL = "wails://wails/"
+	}
+	if goos == "linux" {
+		// Match the bundled v2 app's Linux WebView policy.
+		window.Linux.WebviewGpuPolicy = application.WebviewGpuPolicyNever
+	}
+	return window
+}
+
+func nativeSingleInstanceID(goos string, snap bool) string {
+	if goos == "linux" {
+		if snap {
+			return snapApplicationID
+		}
+		// Wails v2 prefixes and normalizes the ID before claiming its D-Bus
+		// name. Use the same name so an older process still excludes this one.
+		return "org.wails_app_" + strings.NewReplacer("-", "_", ".", "_").Replace(singleInstanceID)
+	}
+	return singleInstanceID
+}
+
+func launchFilePaths(args []string, workingDirectory string) []string {
+	var paths []string
+	for _, arg := range args {
+		if arg == "" || strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if filepath.IsAbs(workingDirectory) && filepath.VolumeName(arg) == "" && !os.IsPathSeparator(arg[0]) {
+			arg = filepath.Join(workingDirectory, arg)
+		}
+		paths = append(paths, arg)
+	}
+	return paths
+}
+
+func absoluteLaunchPaths(args []string) []string {
+	paths := launchFilePaths(args, "")
+	for index, path := range paths {
+		if absolute, err := filepath.Abs(path); err == nil {
+			paths[index] = absolute
+		}
+	}
+	return paths
 }
 
 func main() {
@@ -53,141 +114,137 @@ func main() {
 	debug.SetGCPercent(20)
 
 	app := NewApp()
-
-	appMenu := menu.NewMenu()
-
-	fileMenu := appMenu.AddSubmenu("File")
-	fileMenu.AddText("New Note", keys.CmdOrCtrl("n"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:new")
-	})
-	fileMenu.AddText("Open...", keys.CmdOrCtrl("o"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:open")
-	})
-	fileMenu.AddSeparator()
-	fileMenu.AddText("Save", keys.CmdOrCtrl("s"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:save")
-	})
-	fileMenu.AddText("Save As...", keys.Combo("s", keys.CmdOrCtrlKey, keys.ShiftKey), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:saveas")
-	})
-	fileMenu.AddText("Close File", keys.CmdOrCtrl("w"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:close")
-	})
-	fileMenu.AddSeparator()
-	fileMenu.AddText("Quit", keys.CmdOrCtrl("q"), func(cd *menu.CallbackData) {
-		runtime.Quit(app.ctx)
-	})
-
-	editMenu := appMenu.AddSubmenu("Edit")
-	editMenu.AddText("Undo", keys.CmdOrCtrl("z"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:undo")
-	})
-	editMenu.AddText("Redo", keys.Combo("z", keys.CmdOrCtrlKey, keys.ShiftKey), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:redo")
-	})
-	editMenu.AddSeparator()
-
-	viewMenu := appMenu.AddSubmenu("View")
-	viewMenu.AddText("Cycle View Mode", keys.Combo("e", keys.CmdOrCtrlKey, keys.ShiftKey), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:toggleview")
-	})
-	viewMenu.AddText("Next Open File", keys.CmdOrCtrl("tab"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:nextfile")
-	})
-	viewMenu.AddText("Previous Open File", keys.Combo("tab", keys.CmdOrCtrlKey, keys.ShiftKey), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:previousfile")
-	})
-	viewMenu.AddText("Editor View", keys.CmdOrCtrl("1"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:vieweditor")
-	})
-	viewMenu.AddText("Split View", keys.CmdOrCtrl("2"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:viewsplit")
-	})
-	viewMenu.AddText("Preview View", keys.CmdOrCtrl("3"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:viewpreview")
-	})
-	viewMenu.AddText("Toggle Sidebar", keys.Combo("b", keys.CmdOrCtrlKey, keys.ShiftKey), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:togglesidebar")
-	})
-	viewMenu.AddSeparator()
-	viewMenu.AddText("Find", keys.CmdOrCtrl("f"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:find")
-	})
-	viewMenu.AddText("Version History", keys.CmdOrCtrl("h"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:history")
-	})
-	viewMenu.AddSeparator()
-	viewMenu.AddText("Increase Interface Scale", keys.CmdOrCtrl("="), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:zoomin")
-	})
-	viewMenu.AddText("Decrease Interface Scale", keys.CmdOrCtrl("-"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:zoomout")
-	})
-	viewMenu.AddText("Reset Interface Scale", keys.CmdOrCtrl("0"), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:zoomreset")
-	})
-	viewMenu.AddSeparator()
-	viewMenu.AddText("Increase Text Size", keys.Combo("=", keys.CmdOrCtrlKey, keys.OptionOrAltKey), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:textzoomin")
-	})
-	viewMenu.AddText("Decrease Text Size", keys.Combo("-", keys.CmdOrCtrlKey, keys.OptionOrAltKey), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:textzoomout")
-	})
-	viewMenu.AddText("Reset Text Size", keys.Combo("0", keys.CmdOrCtrlKey, keys.OptionOrAltKey), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:textzoomreset")
-	})
-
-	settingsMenu := appMenu.AddSubmenu("Settings")
-	settingsMenu.AddText("Preferences", keys.CmdOrCtrl(","), func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:preferences")
-	})
-
-	helpMenu := appMenu.AddSubmenu("Help")
-	helpMenu.AddText("Help", nil, func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:help")
-	})
-	helpMenu.AddText("Changelog", nil, func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:changelog")
-	})
-	helpMenu.AddSeparator()
-	helpMenu.AddText("About", nil, func(cd *menu.CallbackData) {
-		runtime.EventsEmit(app.ctx, "menu:about")
-	})
-
-	// Handle CLI file arguments: open files passed on the command line
-	var cliFiles []string
-	for _, arg := range os.Args[1:] {
-		if !strings.HasPrefix(arg, "-") {
-			cliFiles = append(cliFiles, arg)
-		}
+	app.pendingFiles = absoluteLaunchPaths(os.Args[1:])
+	releaseLegacyLock, code := keepLegacyInstanceLock(singleInstanceID, app.pendingFiles)
+	if releaseLegacyLock == nil {
+		os.Exit(code)
 	}
-	app.pendingFiles = cliFiles
+	defer releaseLegacyLock()
 
-	err := wails.Run(&options.App{
-		Title:            brand.ProductName,
-		Width:            1180,
-		Height:           760,
-		MinWidth:         720,
-		MinHeight:        480,
-		Frameless:        true,
-		BackgroundColour: options.NewRGB(240, 243, 240),
-		Menu:             nativeApplicationMenu(goruntime.GOOS, appMenu),
-		AssetServer: &assetserver.Options{
-			Assets: frontendAssets(),
+	// The framework sends os.Args when another instance is running. Absolute
+	// paths work with both the v2 and v3 working-directory field names.
+	os.Args = append(os.Args[:1], app.pendingFiles...)
+	snap := goruntime.GOOS == "linux" && os.Getenv("SNAP_NAME") == "quillpane"
+	linux := application.LinuxOptions{}
+	exitCode := 0
+	if snap {
+		linux.ApplicationID = snapApplicationID
+		linux.ProgramName = brand.BinaryName // Preserve the WebKitGTK storage directory.
+	}
+	if goruntime.GOOS == "linux" {
+		exitCode = 1 // The previous Linux launcher used 1 after a successful handoff.
+	}
+	app.desktop = application.New(application.Options{
+		Name: brand.ProductName,
+		Assets: application.AssetOptions{
+			Handler:        application.AssetFileServerFS(frontendAssets()),
+			DisableLogging: true,
 		},
-		DragAndDrop: nativeDragAndDrop(goruntime.GOOS),
-		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId:               singleInstanceID,
+		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		Linux:    linux,
+		Windows:  windowsOptions,
+		Services: []application.Service{application.NewService(app)},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID:               nativeSingleInstanceID(goruntime.GOOS, snap),
+			ExitCode:               exitCode,
+			AdditionalData:         map[string]string{includesExecutable: "true"},
 			OnSecondInstanceLaunch: app.onSecondInstanceLaunch,
 		},
-		OnStartup:     app.startup,
-		OnShutdown:    app.shutdown,
-		OnBeforeClose: app.beforeClose,
-		Bind: []interface{}{
-			app,
+		ShouldQuit: func() bool {
+			return !app.beforeClose()
 		},
+		OnShutdown: app.shutdown,
 	})
-	if err != nil {
-		println("Error:", err.Error())
+	app.window = app.desktop.Window.NewWithOptions(nativeWindowOptions(goruntime.GOOS))
+	menu := nativeApplicationMenu(goruntime.GOOS, app)
+	if goruntime.GOOS == "darwin" {
+		app.desktop.Menu.SetApplicationMenu(menu)
 	}
+	app.window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if app.beforeClose() {
+			event.Cancel()
+		}
+	})
+	app.window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		app.emit("app:files-dropped", event.Context().DroppedFiles())
+	})
+	app.window.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
+		if goruntime.GOOS == "windows" {
+			// Wails skips the initial menu for a frameless Windows window.
+			// Set it once the native window exists, as in the v2 app.
+			app.window.SetMenu(menu)
+		}
+		app.windowReady()
+	})
+	if goruntime.GOOS == "darwin" {
+		// Finder sends an open-document event even when Quillpane is running.
+		app.desktop.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(event *application.ApplicationEvent) {
+			if filename := event.Context().Filename(); filepath.IsAbs(filename) {
+				app.openLaunchedFiles([]string{filename})
+			}
+		})
+	}
+	app.startup()
+	if err := app.desktop.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+	}
+}
+
+func desktopMenu(app *App) *application.Menu {
+	menu := application.NewMenu()
+	add := func(parent *application.Menu, label, keys, event string) {
+		item := parent.Add(label)
+		if keys != "" {
+			item.SetAccelerator("CmdOrCtrl+" + keys)
+		}
+		item.OnClick(func(*application.Context) {
+			app.emit("menu:action", event)
+		})
+	}
+
+	file := menu.AddSubmenu("File")
+	add(file, "New Note", "N", "new")
+	add(file, "Open...", "O", "open")
+	file.AddSeparator()
+	add(file, "Save", "S", "save")
+	add(file, "Save As...", "Shift+S", "saveas")
+	add(file, "Close File", "W", "close")
+	file.AddSeparator()
+	file.Add("Quit").SetAccelerator("CmdOrCtrl+Q").OnClick(func(*application.Context) {
+		app.window.Close()
+	})
+
+	edit := menu.AddSubmenu("Edit")
+	add(edit, "Undo", "Z", "undo")
+	add(edit, "Redo", "Shift+Z", "redo")
+
+	view := menu.AddSubmenu("View")
+	add(view, "Cycle View Mode", "Shift+E", "toggleview")
+	add(view, "Next Open File", "Tab", "nextfile")
+	add(view, "Previous Open File", "Shift+Tab", "previousfile")
+	add(view, "Editor View", "1", "vieweditor")
+	add(view, "Split View", "2", "viewsplit")
+	add(view, "Preview View", "3", "viewpreview")
+	add(view, "Toggle Sidebar", "Shift+B", "togglesidebar")
+	view.AddSeparator()
+	add(view, "Find", "F", "find")
+	add(view, "Version History", "H", "history")
+	view.AddSeparator()
+	add(view, "Increase Interface Scale", "=", "zoomin")
+	add(view, "Decrease Interface Scale", "-", "zoomout")
+	add(view, "Reset Interface Scale", "0", "zoomreset")
+	view.AddSeparator()
+	add(view, "Increase Text Size", "Alt+=", "textzoomin")
+	add(view, "Decrease Text Size", "Alt+-", "textzoomout")
+	add(view, "Reset Text Size", "Alt+0", "textzoomreset")
+
+	settings := menu.AddSubmenu("Settings")
+	add(settings, "Preferences", ",", "preferences")
+
+	help := menu.AddSubmenu("Help")
+	add(help, "Help", "", "help")
+	add(help, "Changelog", "", "changelog")
+	help.AddSeparator()
+	add(help, "About", "", "about")
+	return menu
 }
