@@ -33,14 +33,21 @@ disabled.
 
 Measure the whole application tree. Windows private committed bytes are useful for comparisons; summed working set double-counts shared pages. Linux measurements should use process-tree PSS rather than summed RSS. Report pre/post-GC snapshots separately and do not label snapshots as peak memory.
 
-In four Linux trials per build, median ordinary-note paint went from 467 ms in
-published 0.14.4 to 371 ms in 0.15.0, with settled process-tree PSS going from
-293.5 to 270.1 MiB. The same optimizations on Wails 2 produced 359 ms and
-264.9 MiB. The 14,000-heading fixture painted at 2.44 s in 0.15.0; all four
-published-binary runs exceeded the 12 s observation limit. The refreshed
-Wails 2 build produced 2.45 s. These gains come from the app changes; the
-framework migration adds about 5 MiB to the ordinary-note workload relative
-to the optimized Wails 2 build. See [the earlier measurements](docs/performance-2026-09.md)
+Median time from launch to visible content and settled process-tree PSS, for
+the published Linux binaries on Ubuntu 24.04 under Xvfb. Four trials per build
+and workload, with fresh profiles, rotated build order, and networking disabled:
+
+| Workload | 0.14.4 paint | 0.15.0 paint | Settled PSS (0.14.4 → 0.15.0) |
+|---|---:|---:|---:|
+| Ordinary Markdown note | 470 ms | 367 ms | 293.3 → 268.2 MiB |
+| First Mermaid flowchart | 438 ms | 350 ms | 322.3 → 330.3 MiB |
+| 14,000 Markdown headings | No paint within 12 s in 4/4 runs | 2.46 s | Unavailable → 408.4 MiB |
+
+The ordinary-note X11 window was detected at 98 ms on 0.14.4 and 209 ms on
+0.15.0. A separate candidate comparison isolated the app optimizations: with
+those changes on Wails 2, ordinary and heading-heavy notes painted in 359 ms
+and 2.45 s. The Wails 3 candidate used about 5 MiB more settled memory than that
+optimized Wails 2 build on the ordinary note. See [the earlier measurements](docs/performance-2026-09.md)
 for the long-text and highlighting tradeoffs.
 
 Keep per-document costs bounded: the existing editable-file boundary is 2 MiB, image boundary 50 MiB, syntax-highlight cutoff 200,000 characters or 2,000 lines, browser history at most 80 states/1,000,000 characters (retaining the minimum large undo states), saved history 50 snapshots per document, and pre-save verification at most 10 MiB. Relative Markdown images retain their existing count/byte limits. PDF data is handed to the OS. Atomic persistence, recoverable drafts and external-modification protection must not be weakened to save RAM.
