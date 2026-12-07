@@ -14,7 +14,7 @@ assets matched GitHub's SHA-256 digests and the workflow artifacts.
 | GitHub | [**0.15.0 published**](https://github.com/shreyam1008/markpad/releases/tag/v0.15.0), Linux x64, Windows x64, Apple silicon macOS, and Snap assets |
 | Website / signed APT | [**0.15.0 live**](https://quillpane.shreyam1008.com.np/); the Windows guide, task-board guide, and sample files are live. Anonymous HTTPS install/removal passed, and the authenticated `.deb` matches GitHub |
 | Scoop | [**0.15.0 live**](https://github.com/shreyam1008/scoop-bucket/pull/8), merge `622e20c`; [Windows install, uninstall, version, and autoupdate checks passed](https://github.com/shreyam1008/scoop-bucket/actions/runs/47675317855) |
-| WinGet | [**0.15.0 submitted**](https://github.com/microsoft/winget-pkgs/pull/498606) with the verified NSIS hash and unchanged package ID. The catalog still contains 0.14.4 pending upstream review |
+| WinGet | [**0.15.0 accepted**](https://github.com/microsoft/winget-pkgs/pull/498606) and verified in the default catalog on 7 December with the matching NSIS hash and package ID `ShreyamAdhikari.Markpad` |
 | Microsoft Store | [**0.14.2.0 live**](https://apps.microsoft.com/detail/9MZDJLQ6V8L3) for x64 in the public India catalog. The verified 0.15.0.0 MSIX awaits [Partner Center sign-in](https://partner.microsoft.com/en-us/dashboard/products/9MZDJLQ6V8L3/overview) and submission |
 | Snap Store | **0.13.4 candidate, revision 1**; stable is empty. The 0.15.0 Snap is downloadable from GitHub. Store upload awaits the owner's `SNAPCRAFT_STORE_CREDENTIALS` setup |
 | Flathub | **Unpublished**. Platform acceptance and a human-authored submission remain separate from the 0.15.0 release |

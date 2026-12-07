@@ -20,9 +20,17 @@ manifest = ET.parse(root / 'packaging/windows/store/AppxManifest.xml')
 identity = manifest.getroot().find('{http://schemas.microsoft.com/appx/manifest/foundation/windows10}Identity')
 assert identity.attrib['Version'] == version + '.0'
 website = (root / 'docs/index.html').read_text(encoding="utf-8")
+windows_guide = (root / 'docs/markdown-editor-windows/index.html').read_text(encoding="utf-8")
 assert f'"softwareVersion": "{version}"' in website
-for asset in ('Markpad.AppImage', f'markpad_{version}_amd64.deb', 'markpad-setup.exe', 'Markpad.dmg'):
-    assert f'/releases/download/{tag}/{asset}"' in website, f'Stale website download: {asset}'
+asset_path = '/releases/download/'
+for asset in (
+    'markpad-setup.exe', 'markpad.exe', 'Markpad.dmg', 'Markpad-macOS.zip',
+    'Markpad.AppImage', f'markpad_{version}_amd64.deb', f'quillpane_{version}_amd64.snap', 'markpad',
+):
+    assert f'{asset_path}{tag}/{asset}"' in website, f'Missing website download: {asset}'
+assert f'{asset_path}{tag}/markpad-setup.exe"' in windows_guide, 'Missing installer in the Windows guide'
+download_tags = set(re.findall(r'/releases/download/([^/"]+)/', website + windows_guide))
+assert download_tags == {tag}, f'Stale website download tags: {download_tags - {tag}}'
 assert f'Website downloads: {tag}' in (root / 'docs/llms.txt').read_text(encoding="utf-8")
 assert json.loads((root / 'docs/openapi.json').read_text(encoding="utf-8"))['info']['version'] == version, 'Public documentation catalog version differs from application'
 linux_metainfo = root / 'packaging/linux/io.github.markpad.metainfo.xml'
