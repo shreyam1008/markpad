@@ -8,9 +8,7 @@ Quillpane (formerly Markpad) is a tiny native Markdown notepad and local file vi
 
 No Electron. No cloud. One small binary, pure local and offline.
 
-Project site: <https://quillpane.shreyam1008.com.np/>
-
-All install links and store status: [Quillpane distribution tracker](https://shreyam1008.com.np/projects/#distribution-markpad). The GitHub installer is the default Linux path; signed APT, Scoop and [Microsoft Store](https://apps.microsoft.com/detail/9MZDJLQ6V8L3) are also available. The matching Snap package is attached to GitHub releases; Snap Store candidate remains 0.13.4 and Flathub is not published. See the tracker for current review and publishing gates.
+[Download Quillpane for Windows, macOS, or Linux](https://quillpane.shreyam1008.com.np/#downloads) · [Install channels and store status](packaging/PUBLICATION-TODO.md)
 
 ![Quillpane split workspace](photo/markpad-split.png)
 
@@ -35,14 +33,18 @@ Or grab a package from [Releases](https://github.com/shreyam1008/markpad/release
 
 Download the installer from [Releases](https://github.com/shreyam1008/markpad/releases) → `markpad-setup.exe`. Run it. Quillpane appears in Start Menu and Desktop; the installer filename remains `markpad-setup.exe` for compatibility.
 
+### WinGet
+
+```powershell
+winget install --id ShreyamAdhikari.Markpad --exact
+```
+
 ### Scoop (personal bucket)
 
 ```powershell
 scoop bucket add shreyam https://github.com/shreyam1008/scoop-bucket
 scoop install shreyam/quillpane
 ```
-
-The WinGet package ID is `ShreyamAdhikari.Markpad`. See the [0.15.0 update](https://github.com/microsoft/winget-pkgs/pull/498606) for its review status.
 
 ### macOS
 
