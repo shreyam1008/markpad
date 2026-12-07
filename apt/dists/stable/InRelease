@@ -8,24 +8,24 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: APT repository for markpad
-Date: Sun, 06 Dec 2026 16:45:37 +0000
+Date: Mon, 07 Dec 2026 03:18:35 +0000
 MD5Sum:
  9d3e209ff37e2a157106437aed130cac              467 main/binary-amd64/Packages
- 38b25cc0818b4d6b287e309118af018b              368 main/binary-amd64/Packages.gz
+ f3b14c77e385889d544fd10ca1359a40              368 main/binary-amd64/Packages.gz
 SHA256:
  c5db5d0453f48ff9b3b78f96e5ad5fb17bf543a4ddcbfaed5b94a10ff3db05a9              467 main/binary-amd64/Packages
- a9422a9db7830e1625017c5ba62d7d7f01736734c87fb05770efcb73817b4082              368 main/binary-amd64/Packages.gz
+ f864e85007f58c57fad52875a58455374cb05e740bd0595d89955659193a22fa              368 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQGzBAEBCAAdFiEENbgN3Y03gf03gf4Yju+lBvr4FAkFAmsVkTEACgkQju+lBvr4
-FAlTWQv/YwBZlDWe9NoDl6jQuT+F8HRC/oaLIsSUy7a0EZZN18+sOECXay96Ft5D
-rn+esy+wxnQxaCel0GQo/tc9cR6ReFu46yBR9HhzM2A7dd/STJ+qDXwu/71g0iiC
-Fo8BUt7oqXLcF66b2utLv1a1sLidG8ukhGOw/qUfxbWjp2o8z9dua862i0L+vfyu
-JdEPFSOwFT3e9sggbRmeNxjSXiSf8H9OUUT5Oie9hX7jVHeJscD3vgak4ARIF1qu
-hLI+iCPDAufBAZT4yCj2kkI6umeMGcQaXorBqf64vrRKvHIhadArGGUGpqYnUp6E
-BaAh/tHTaWOpvg02iLeB722sOWfSG+shEVxtVWn8fhl0e6XAwOTZRFCSAaQSzAy1
-qgQ+ocSIQhrQxQOnEGPtBP9KBo4r/2ovIWlXafo+MXz4gl5uiKRRMPrvJxn38M9w
-AXNeYWKM59Ud0EoSNdCn6n2ArIf12T+nlNdjOVh00MjnRgphzqgcHmTQGzka+VaC
-Rr8sYDzy
-=mWOU
+iQGzBAEBCAAdFiEENbgN3Y03gf03gf4Yju+lBvr4FAkFAmsWJYsACgkQju+lBvr4
+FAknaAv9H6moSREH2yDBWWmWjIpc3HOIcPS+8WtZfb4YZwowytPH5IueIOAoPUIy
+1tJSejNqxIyC0iVz6X+iYwqf0oNQ++qDPRwZtImacPr/OsndX5g4Fz/8x1L0QdOI
+Fk75ThK7XnD4IbemS2k2cwbVDRNZfsjQe32Kpwl/bSn9tgGWK4gvLW4NHYSyJvBt
+WhcOK3gfryPZ37CruweBrZARvWJKaLphp6C3af1EMML7LObcldSx62U6fPojErWJ
+Wl0Hul7BeYJ/Spmy+U9p5W0RvLwgl6oVTSd3BY6A1MRQRAaB8jW+IogX/rtzOu00
+wLt0J7+x8u6Hr+tiPo0Sc9EMTuVXaqDyrjwDJ5WD7DO+cGw/D0vIoZHCBLNDuRw0
+3tjPfgDyJ/Cb/hHuG22tFgGIl4Yy3fNGIbFtBTMpX/zTE83O6P33rk10Nh9q7QZL
+2TMtdC15CXUJR3PUv6ipavN9FBSeOZJoq9+wJ67kDtJqbWpzY6mKDZKoc8vwiKBC
+49+T9He+
+=N3J4
 -----END PGP SIGNATURE-----
