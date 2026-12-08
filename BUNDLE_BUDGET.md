@@ -10,6 +10,14 @@ Quillpane uses Go, Wails and the OS WebView. Go embeds only the generated produc
 
 See [task planning and calendar](docs/tasks-release-design-2026-09.md) for earlier sizes, and the [badge/shared-renderer follow-up](docs/performance-followup-2026-09.md) for large-code measurements.
 
+## Quillpane 0.15.1, 2026-12-08
+
+Published executable sizes: Linux amd64 **19,022,952 B**, Windows amd64
+**19,442,176 B**, and macOS arm64 **17,766,770 B**. The Linux AppImage is
+7,173,312 B, Windows Setup is 7,137,845 B, and the macOS DMG is 7,444,347 B.
+[Large-file measurements](docs/performance-large-files-2026-12.md) cover open,
+rendering, search, editing, and process-tree memory.
+
 ## Quillpane 0.15.0 local build, 2026-12-06
 
 | Artifact | Bytes |

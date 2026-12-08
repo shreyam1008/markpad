@@ -1,8 +1,30 @@
 # Publication execution checklist
 
-Updated: 2026-12-06. Existing logo and compatibility identifiers stay unchanged.
+Updated: 2026-12-08. Existing logo and compatibility identifiers stay unchanged.
 
-## Current release: 0.15.0
+## Current release: 0.15.1
+
+Source: [`90e9354`](https://github.com/shreyam1008/markpad/commit/90e9354df15eb91ba4630c29dec2b36646eee1fa).
+[Release run 48009581659](https://github.com/shreyam1008/markpad/actions/runs/48009581659)
+passed all platform builds and deployment. All ten published assets matched their
+SHA-256 digests. The published Linux binary opened and copied an exact preview
+page from the large JSON regression file in an isolated session.
+
+| Channel | State on 8 December 2026 |
+|---|---|
+| GitHub | [**0.15.1 published**](https://github.com/shreyam1008/markpad/releases/tag/v0.15.1), with a short changelog and all platform downloads |
+| Website / signed APT | [**0.15.1 live**](https://quillpane.shreyam1008.com.np/#downloads). The homepage and Windows guide link to the release; verified signed APT metadata and the exact GitHub `.deb` |
+| Scoop | [**0.15.1 live**](https://github.com/shreyam1008/scoop-bucket/pull/10), merge `97092cf`; [Windows install, version, uninstall and autoupdate checks passed](https://github.com/shreyam1008/scoop-bucket/actions/runs/48012658495) |
+| WinGet | [**0.15.1 submitted**](https://github.com/microsoft/winget-pkgs/pull/499896) for `ShreyamAdhikari.Markpad`; manifest schema, installer digest and CLA verified. The public catalog remains at 0.15.0 pending review |
+| Microsoft Store | Last verified public version **0.14.2.0**. The **0.15.1.0** x64 MSIX matches the published executable. Submission requires signing in to [Partner Center](https://partner.microsoft.com/en-us/dashboard/products/9MZDJLQ6V8L3/overview) with the Quillpane publisher account |
+| Snap Store | **0.13.4 candidate, revision 1**; stable is empty. The verified 0.15.1 Snap is available on GitHub. Store upload requires `SNAPCRAFT_STORE_CREDENTIALS` |
+| Flathub | **Unpublished**; [the separate portal PR](https://github.com/shreyam1008/markpad/pull/12) is still a draft |
+
+Windows Setup SHA-256: `6434c4969239cbe0dcc769e9dd2005750643db0afc5952e8511c1f7f31554d1b`.
+MSIX SHA-256: `1150720152f3f624614915d5e29641c07c846a43c50bd8254efd9e4dff187015`.
+Snap SHA-256: `822c3559a1f7d2c426acaa98c8a6faa793bdd01e5ce52af9dabda7797e10c8e7`.
+
+## Previous full release: 0.15.0
 
 Source: `c7d81d81458e024f22c07217eae75fe204454b88`, [PR #20](https://github.com/shreyam1008/markpad/pull/20).
 [Release run 47674035061](https://github.com/shreyam1008/markpad/actions/runs/47674035061)
