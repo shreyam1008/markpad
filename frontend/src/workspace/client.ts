@@ -1,4 +1,4 @@
-import type { SessionState as BoundSessionState } from "../../bindings/markpad/models";
+import type { SessionState as BoundSessionState, TextMatch } from "../../bindings/markpad/models";
 import { PRODUCT_NAME } from "../brand";
 import type {
   DraftFormat,
@@ -33,6 +33,16 @@ export const client = {
     api().CheckExternalChange(id),
   session: (): Promise<SessionState> => api().GetSession().then(sessionState),
   content: (id: string): Promise<string> => api().GetNoteContent(id),
+  textPage: (id: string, index: number, indent: boolean, refresh: boolean) =>
+    api().ReadTextPage(id, index, indent, refresh),
+  findInText: (id: string, query: string, start: number, signal: AbortSignal) => {
+    const request: Promise<TextMatch | null> & {
+      cancelOn?(signal: AbortSignal): Promise<TextMatch | null>;
+    } = api().FindTextPreview(id, query, start);
+    return request.cancelOn?.(signal) ?? request;
+  },
+  editTextPreview: (id: string): Promise<SessionState> =>
+    api().EditTextPreview(id).then(sessionState),
   activate: (id: string): Promise<void> => api().SetActive(id),
   setView: (id: string, mode: ViewMode): Promise<void> => api().SetViewMode(id, mode),
   updateReadPosition: (id: string, editor: number, viewer: number, cursor: number): Promise<void> =>
@@ -46,14 +56,14 @@ export const client = {
   markDirty: (id: string): Promise<void> => api().MarkDirty(id),
   revert: (id: string, content: string, dirty: boolean): Promise<SessionState> =>
     api().RevertContent(id, content, dirty).then(sessionState),
-  save: async (content: string, overwrite = false): Promise<SaveResult> => {
-    const result = await api().SaveActive(content, overwrite);
+  save: async (content: string, overwrite: boolean, id: string): Promise<SaveResult> => {
+    const result = await api().SaveActive(content, overwrite, id);
     return { session: sessionState(result.session), conflict: result.conflict ?? undefined };
   },
-  reloadSource: (markpadContent: string): Promise<SessionState> =>
-    api().ReloadActiveFromDisk(markpadContent).then(sessionState),
-  saveAs: (content: string): Promise<SessionState> =>
-    api().SaveAsDialog(content).then(sessionState),
+  reloadSource: (markpadContent: string, id: string): Promise<SessionState> =>
+    api().ReloadActiveFromDisk(markpadContent, id).then(sessionState),
+  saveAs: (content: string, id: string): Promise<SessionState> =>
+    api().SaveAsDialog(content, id).then(sessionState),
   rename: (id: string, name: string): Promise<SessionState> =>
     api().RenameNote(id, name).then(sessionState),
   open: (): Promise<SessionState> => api().OpenFileDialog().then(sessionState),

@@ -17,6 +17,8 @@ export interface FileInfoResult {
 
 export interface NoteInfo {
     "taskBoard": boolean;
+    "previewOnly"?: boolean;
+    "largeEditor"?: boolean;
     "id": string;
     "title": string;
     "path": string;
@@ -53,6 +55,26 @@ export interface SessionState {
     "notes": NoteInfo[] | null;
     "favorites": NoteInfo[] | null;
     "recents": RecentInfo[] | null;
+}
+
+export interface TextMatch {
+    "page": TextPage;
+    "offset": number;
+    "from": number;
+    "to": number;
+}
+
+export interface TextPage {
+    "content": string;
+    "display"?: string;
+    "indentNotice"?: string;
+    "canIndent": boolean;
+    "index": number;
+    "pageCount": number;
+    "start": number;
+    "end": number;
+    "size": number;
+    "editLimit": number;
 }
 
 export interface UpdateInfo {

@@ -81,9 +81,10 @@ The release binary embeds the compiled frontend and runs it in the system webvie
 - **File verticals** — Markdown gets Editor/Split/Preview, code gets Edit/Code View, plain text opens in Editor, PDFs use the OS viewer, images show inline, others get info cards
 - **Real code editing** — CodeMirror provides incremental language-aware editing, line numbers, bracket matching, and bounded undo history
 - **Responsive source viewers** — Markdown and plain text wrap safely; long code lines stay inside their own local scroll region
+- **Large files** — Read and search large UTF-8 files in a paged preview with optional JSON indentation. Edit supported files up to 8 MiB
 - **Split view** — Editor, side-by-side split, or preview. `Ctrl+Shift+E` to cycle
 - **Version history** — Every save is a snapshot. Click any entry for a unified diff. Restore or go back. `Ctrl+H`
-- **Session restore** — Close and reopen. Every note, draft, favorite, recently opened file comes back
+- **Session restore** — Reopen your notes, drafts, and favorites. Read-only large files can be reopened from Recents
 - **Sidebar** — Favorites / Open / Recent sections. Star on left, close on right. Collapse sections, drag-and-drop reorder
 - **Sidebar Outline** — Real-time markdown Table of Contents outline that scroll-syncs the editor and viewer panes
 - **Rich right-click** — Star, File Info, Open Folder, Copy Path, Close, Delete
@@ -109,7 +110,7 @@ List/Board/Calendar views, highlighted search and recoverable task Trash.
 ## Next: infinite canvas board
 
 A local, portable canvas for arranging ideas and note references, with pan/zoom
-and bounded rendering. **Planned, not available in 0.15.0.**
+and bounded rendering. **Planned.**
 [Follow the canvas issue](https://github.com/shreyam1008/markpad/issues/13) · [Roadmap](docs/feature-roadmap.md)
 
 ## File Handling
@@ -131,6 +132,7 @@ Quillpane does not bundle or download a PDF engine. Images are read locally thro
 
 | Version | Name | Highlights |
 |---------|------|------------|
+| 0.15.1 | Large files open faster | Searchable previews for large text, display-only JSON indentation, and optional editing up to 8 MiB |
 | 0.15.0 | Native runtime upgrade | Wails 3 with existing data locations, faster large Markdown previews, optional smart quotes, and a working Linux AppImage launcher |
 | 0.14.4 | Safer reloads & updates | External-file change banner, draft-preserving disk reloads, History labels, and verified Windows/Linux update handoff; GitHub-only patch |
 | 0.14.3 | Simple task filters | Inline card search with highlighted matches and compact All/Open/Done pills; GitHub-only patch |

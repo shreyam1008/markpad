@@ -139,6 +139,7 @@ function Viewer({
     [content, type],
   );
   const [image, setImage] = useState("");
+  const [imageError, setImageError] = useState("");
   const rendered = useRef<HTMLDivElement>(null);
   const localAssetPath = useRef("");
   const localAssetCache = useRef(new Map<string, string>());
@@ -156,11 +157,12 @@ function Viewer({
   useEffect(() => {
     let active = true;
     setImage("");
+    setImageError("");
     if (type === "image" && note?.path) {
       client
         .readBase64(note.path)
         .then((data) => active && setImage(data))
-        .catch(() => active && setImage(""));
+        .catch((error) => active && setImageError(String(error)));
     }
     return () => {
       active = false;
@@ -342,6 +344,10 @@ function Viewer({
             className="max-w-full max-h-full object-contain"
             alt={note?.title ?? "Image"}
           />
+        ) : imageError ? (
+          <p role="alert" className="text-muted text-sm">
+            Could not display image: {imageError}
+          </p>
         ) : (
           <p className="text-muted text-sm">Loading image…</p>
         )}
@@ -403,7 +409,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     ref,
   ) {
     const [content, setContent] = useState(initialContent);
-    const deferredContent = useDeferredValue(content);
+    const deferredContent = useDeferredValue(note?.largeEditor ? "" : content);
     const [previewContent, setPreviewContent] = useState(initialContent);
     const [findQuery, setFindQuery] = useState("");
     const [findInfo, setFindInfo] = useState("");
@@ -470,6 +476,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     const historyIndex = useRef(0);
     const resizing = useRef(false);
     const type = fileType(note?.path, note?.kind);
+    const useCodeEditor = type === "code" || note?.largeEditor === true;
     const extension = fileExtension(note?.path || note?.title);
     const smartQuotesEnabled =
       smartQuotes &&
@@ -572,6 +579,11 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     }, [initialContent.length, onDirty, updateHistoryButtons]);
 
     useEffect(() => {
+      if (note?.largeEditor) {
+        onStats(`${formatBytes(note.size)} on disk · UTF-8 · Large file editor`);
+        onOutline([]);
+        return;
+      }
       const stats = editorStats(deferredContent, note);
       onStats(
         readOnly
@@ -582,10 +594,11 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     }, [deferredContent, note, onOutline, onStats, readOnly, type]);
 
     useEffect(() => {
+      if (note?.largeEditor) return;
       clearTimeout(previewTimer.current);
       previewTimer.current = setTimeout(() => setPreviewContent(content), PREVIEW_DELAY);
       return () => clearTimeout(previewTimer.current);
-    }, [content]);
+    }, [content, note?.largeEditor]);
 
     useEffect(() => {
       const target = area.current;
@@ -758,7 +771,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         const wasDirty = dirtyRef.current;
         dirtyRef.current = dirty;
         onDirty(dirty);
-        if (type !== "code") {
+        if (!useCodeEditor) {
           record(
             value,
             start ?? editor.current?.selectionStart ?? 0,
@@ -774,12 +787,12 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         }
         scheduleDraft();
       },
-      [draftSync, note, onDirty, onStatus, readOnly, record, scheduleDraft, type],
+      [draftSync, note, onDirty, onStatus, readOnly, record, scheduleDraft, useCodeEditor],
     );
 
     const stepHistory = useCallback(
       (direction: number) => {
-        if (type === "code") {
+        if (useCodeEditor) {
           if (direction < 0) editor.current?.undo?.();
           else editor.current?.redo?.();
           return;
@@ -801,7 +814,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         });
         updateHistoryButtons();
       },
-      [onDirty, scheduleDraft, type, updateHistoryButtons],
+      [onDirty, scheduleDraft, updateHistoryButtons, useCodeEditor],
     );
 
     const format = useCallback(
@@ -902,6 +915,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       }
       input.focus();
       input.setSelectionRange(match.position, match.position + query.length);
+      input.revealSelection?.();
       setFindInfo(`${match.index + 1} of ${match.count}`);
       return { index: match.index, count: match.count };
     }, []);
@@ -928,12 +942,12 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     );
 
     const reloadExternalChange = useCallback(async () => {
-      if (!externalChange || externalChangeBusy) return;
+      if (!externalChange || externalChangeBusy || !noteId) return;
       setExternalChangeBusy(true);
       setExternalChangeError("");
       try {
         const savedContent = contentRef.current;
-        const session = await draftSync.mutate(() => client.reloadSource(savedContent));
+        const session = await draftSync.mutate(() => client.reloadSource(savedContent, noteId));
         setExternalChange(undefined);
         setExternalChangeHidden(false);
         externalChangeKey.current = "";
@@ -945,15 +959,15 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       } finally {
         setExternalChangeBusy(false);
       }
-    }, [draftSync, externalChange, externalChangeBusy, onDocument, onStatus]);
+    }, [draftSync, externalChange, externalChangeBusy, noteId, onDocument, onStatus]);
 
     const saveCurrent = useCallback(
       async (overwrite = false) => {
-        if (readOnly) return false;
+        if (readOnly || !noteId) return false;
         onStatus(overwrite ? "Overwriting changed file…" : "Saving…");
         try {
           const savedContent = contentRef.current;
-          const result = await draftSync.mutate(() => client.save(savedContent, overwrite));
+          const result = await draftSync.mutate(() => client.save(savedContent, overwrite, noteId));
           if (result.conflict) {
             onSession(result.session);
             setSaveConflict(result.conflict);
@@ -968,15 +982,15 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           return false;
         }
       },
-      [acceptSavedSession, draftSync, onSession, onStatus, readOnly],
+      [acceptSavedSession, draftSync, noteId, onSession, onStatus, readOnly],
     );
 
     const saveAsCurrent = useCallback(async () => {
-      if (readOnly) return false;
+      if (readOnly || !noteId) return false;
       onStatus("Save As…");
       try {
         const savedContent = contentRef.current;
-        const session = await draftSync.mutate(() => client.saveAs(savedContent));
+        const session = await draftSync.mutate(() => client.saveAs(savedContent, noteId));
         const active = session.notes.find((item) => item.id === session.activeId);
         if (active?.dirty) {
           onStatus("Save As cancelled");
@@ -987,17 +1001,17 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         onStatus(`Save As failed: ${String(error)}`);
         return false;
       }
-    }, [acceptSavedSession, draftSync, onStatus, readOnly]);
+    }, [acceptSavedSession, draftSync, noteId, onStatus, readOnly]);
 
     const resolveSaveConflict = useCallback(
       async (resolution: "copy" | "reload" | "overwrite") => {
-        if (!saveConflict || saveConflictBusy) return;
+        if (!saveConflict || saveConflictBusy || !noteId) return;
         setSaveConflictBusy(resolution);
         setSaveConflictError("");
         try {
           const savedContent = contentRef.current;
           if (resolution === "copy") {
-            const session = await draftSync.mutate(() => client.saveAs(savedContent));
+            const session = await draftSync.mutate(() => client.saveAs(savedContent, noteId));
             const active = session.notes.find((item) => item.id === session.activeId);
             if (active?.dirty) {
               onStatus("Save a Copy cancelled · your draft is still open");
@@ -1007,7 +1021,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
             return;
           }
           if (resolution === "reload") {
-            const session = await draftSync.mutate(() => client.reloadSource(savedContent));
+            const session = await draftSync.mutate(() => client.reloadSource(savedContent, noteId));
             setSaveConflict(undefined);
             await onDocument(
               session,
@@ -1015,7 +1029,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
             );
             return;
           }
-          const result = await draftSync.mutate(() => client.save(savedContent, true));
+          const result = await draftSync.mutate(() => client.save(savedContent, true, noteId));
           if (result.conflict) {
             setSaveConflict(result.conflict);
             onSession(result.session);
@@ -1032,6 +1046,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       [
         acceptSavedSession,
         draftSync,
+        noteId,
         onDocument,
         onSession,
         onStatus,
@@ -1172,7 +1187,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                 className="editor-pane flex-1 overflow-hidden p-3"
                 style={viewMode === "split" ? { flex: `0 0 ${split}%` } : undefined}
               >
-                {type === "code" ? (
+                {useCodeEditor ? (
                   <CodeEditor
                     ref={editor}
                     value={content}

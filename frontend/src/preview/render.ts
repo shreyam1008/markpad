@@ -222,18 +222,41 @@ export function renderCode(content: string, path: string): string {
   if (exceedsHighlightLimit(content)) {
     return `<pre class="plain-text-view">${escapeHTML(content)}</pre>`;
   }
+  const value = highlightSource(content, language);
+  return containHighlightedCode(
+    `<pre><code class="hljs language-${escapeHTML(language)}">${value}</code></pre>`,
+    content,
+  );
+}
+
+function highlightSource(content: string, language: string): string {
   try {
     ensureHighlightLanguages();
-    const value = hljs.getLanguage(language)
-      ? hljs.highlight(content, { language }).value
-      : escapeHTML(content);
-    return containHighlightedCode(
-      `<pre><code class="hljs language-${language}">${value}</code></pre>`,
-      content,
-    );
+    if (hljs.getLanguage(language)) return hljs.highlight(content, { language }).value;
   } catch {
-    return `<pre class="plain-text-view">${escapeHTML(content)}</pre>`;
+    // Keep the source visible when a syntax grammar cannot handle the fragment.
   }
+  return escapeHTML(content);
+}
+
+export function highlightTextPage(content: string, path: string): string {
+  let value: string;
+  const extension = fileExtension(path);
+  if (exceedsHighlightLimit(content)) {
+    value = escapeHTML(content);
+  } else if (extension === "log") {
+    value = escapeHTML(content).replace(
+      /\b(?:TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\b/g,
+      '<span class="hljs-keyword">$&</span>',
+    );
+  } else if (extension === "csv" || extension === "tsv") {
+    const separator = extension === "csv" ? /,/g : /\t/g;
+    value = escapeHTML(content).replace(separator, '<span class="hljs-punctuation">$&</span>');
+  } else {
+    value = highlightSource(content, languageForPath(path));
+  }
+  // Keep CRLF and CR in DOM text as well as in the raw-page clipboard action.
+  return value.replaceAll("\r", "&#13;");
 }
 
 export function escapeHTML(value: string): string {
@@ -259,6 +282,11 @@ function languageForPath(path: string): string {
     ts: "typescript",
     jsx: "javascript",
     tsx: "typescript",
+    jsonc: "json",
+    jsonl: "json",
+    ndjson: "json",
+    md: "markdown",
+    mdx: "markdown",
     rs: "rust",
     rb: "ruby",
     sh: "bash",

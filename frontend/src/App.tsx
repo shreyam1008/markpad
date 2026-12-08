@@ -46,6 +46,7 @@ import {
   Undo2,
   X,
 } from "./components/icons";
+import { PagedTextViewer } from "./components/PagedTextViewer";
 import { ProductTour } from "./components/ProductTour";
 import { QuitDialog } from "./components/QuitDialog";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -198,6 +199,14 @@ function ModalLayer({
     title = "Changelog";
     body = (
       <div className="space-y-3">
+        <section>
+          <h3 className="font-bold">0.15.1 · Large files open faster</h3>
+          <p>
+            Page through large text files, search the whole file, and indent JSON without changing
+            the source. Edit supported files up to 8 MiB. Quillpane explains when a file can't be
+            opened or edited.
+          </p>
+        </section>
         <section>
           <h3 className="font-bold">0.15.0 · Native runtime upgrade</h3>
           <p>
@@ -392,6 +401,7 @@ function ModalLayer({
 function App() {
   const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState);
   const [startupError, setStartupError] = useState("");
+  const [openError, setOpenError] = useState("");
   const [activeDirty, setActiveDirty] = useState(false);
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [stats, setStats] = useState("");
@@ -419,8 +429,6 @@ function App() {
   const workspace = useRef<DocumentWorkspaceHandle>(null);
   const contextMenuElement = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<Record<string, () => void | Promise<void>>>({});
-  const sessionRef = useRef(state.session);
-  sessionRef.current = state.session;
 
   useLayoutEffect(() => {
     applyPreferencesToDocument(preferences, prefersDark);
@@ -435,8 +443,8 @@ function App() {
     [active, activeDirty],
   );
   const activeType = fileType(active?.path, active?.kind);
-  const modes = availableViews(activeType);
-  const readOnly = isReadOnly(activeType);
+  const modes = availableViews(activeType, active);
+  const readOnly = !!active?.previewOnly || isReadOnly(activeType);
   const displaySession = useMemo<SessionState>(
     () => ({
       ...state.session,
@@ -470,10 +478,12 @@ function App() {
 
   const loadDocument = useCallback(
     async (session: SessionState, status?: string) => {
-      const content = await client.content(session.activeId);
+      const note = session.notes.find((note) => note.id === session.activeId);
+      const content = note?.previewOnly ? "" : await client.content(session.activeId);
       dispatch({ type: "document", session, content });
-      setActiveDirty(session.notes.find((note) => note.id === session.activeId)?.dirty ?? false);
+      setActiveDirty(note?.dirty ?? false);
       setFindOpen(false);
+      setOpenError("");
       if (status) setStatus(status);
     },
     [setStatus],
@@ -485,12 +495,11 @@ function App() {
     const boot = async () => {
       try {
         const session = await client.session();
-        const content = await client.content(session.activeId);
+        const note = session.notes.find((note) => note.id === session.activeId);
+        const content = note?.previewOnly ? "" : await client.content(session.activeId);
         if (!cancelled) {
           dispatch({ type: "loaded", session, content });
-          setActiveDirty(
-            session.notes.find((note) => note.id === session.activeId)?.dirty ?? false,
-          );
+          setActiveDirty(note?.dirty ?? false);
         }
       } catch (error) {
         if (!window.go?.main?.App) timer = setTimeout(boot, 80);
@@ -507,17 +516,18 @@ function App() {
 
   const activate = useCallback(
     async (id: string) => {
-      if (id === state.session.activeId) return;
-      await workspace.current?.flush();
+      if (id === state.session.activeId) return true;
       try {
+        await workspace.current?.flush();
         await client.activate(id);
         await loadDocument(await client.session());
+        return true;
       } catch (error) {
-        setStatus(`Could not open document: ${String(error)}`);
-        throw error;
+        setOpenError(String(error));
+        return false;
       }
     },
-    [loadDocument, setStatus, state.session.activeId],
+    [loadDocument, state.session.activeId],
   );
 
   const create = useCallback(
@@ -540,24 +550,29 @@ function App() {
   );
 
   const open = useCallback(async () => {
-    await workspace.current?.flush();
     try {
-      await loadDocument(await client.open(), "File opened");
+      await workspace.current?.flush();
+      const session = await client.open();
+      if (session.activeId === state.session.activeId) {
+        acceptSession(session);
+      } else {
+        await loadDocument(session, "File opened");
+      }
     } catch (error) {
-      setStatus(`Open failed: ${String(error)}`);
+      setOpenError(String(error));
     }
-  }, [loadDocument, setStatus]);
+  }, [acceptSession, loadDocument, state.session.activeId]);
 
   const openPath = useCallback(
     async (path: string) => {
-      await workspace.current?.flush();
       try {
+        await workspace.current?.flush();
         await loadDocument(await client.openPath(path), "File opened");
       } catch (error) {
-        setStatus(`Open failed: ${String(error)}`);
+        setOpenError(String(error));
       }
     },
-    [loadDocument, setStatus],
+    [loadDocument],
   );
 
   const flushBeforeUpdate = useCallback(async () => {
@@ -617,7 +632,8 @@ function App() {
 
   const chooseView = useCallback(
     (mode: ViewMode) => {
-      if (!active || !availableViews(fileType(active.path, active.kind)).includes(mode)) return;
+      if (!active || !availableViews(fileType(active.path, active.kind), active).includes(mode))
+        return;
       dispatch({ type: "view", mode });
       void client.setView(active.id, mode);
     },
@@ -639,7 +655,7 @@ function App() {
       if (!note) return;
       if (note.dirty || (note.id === state.session.activeId && activeDirty)) {
         if (note.id !== state.session.activeId) {
-          void activate(note.id).then(() => setCloseCandidate(note));
+          void activate(note.id).then((opened) => opened && setCloseCandidate(note));
         } else setCloseCandidate(note);
       } else
         void (async () => {
@@ -844,6 +860,7 @@ function App() {
         title: "Toggle version history",
         category: "View",
         shortcut: shortcutLabel("navigation.history"),
+        enabled: !active?.previewOnly,
         run: toggleHistory,
       },
       {
@@ -851,7 +868,7 @@ function App() {
         title: "Find in file",
         category: "Edit",
         shortcut: shortcutLabel("navigation.find"),
-        enabled: !readOnly,
+        enabled: !readOnly || !!active?.previewOnly,
         run: showFind,
       },
       {
@@ -859,7 +876,7 @@ function App() {
         title: "Undo",
         category: "Edit",
         shortcut: shortcutLabel("edit.undo"),
-        enabled: undoAvailable,
+        enabled: !readOnly && undoAvailable,
         run: () => workspace.current?.undo(),
       },
       {
@@ -867,7 +884,7 @@ function App() {
         title: "Redo",
         category: "Edit",
         shortcut: shortcutLabel("edit.redo"),
-        enabled: redoAvailable,
+        enabled: !readOnly && redoAvailable,
         run: () => workspace.current?.redo(),
       },
       {
@@ -993,7 +1010,9 @@ function App() {
     toggleview: () => chooseView(modes[(modes.indexOf(state.viewMode) + 1) % modes.length]),
     togglesidebar: () => setSidebarCollapsed((value) => !value),
     find: showFind,
-    history: toggleHistory,
+    history: () => {
+      if (!active?.previewOnly) toggleHistory();
+    },
     zoomin: () => adjustUiZoom(1),
     zoomout: () => adjustUiZoom(-1),
     zoomreset: () => adjustUiZoom(0),
@@ -1044,8 +1063,12 @@ function App() {
     ];
     cancel.push(
       runtime.EventsOn("secondInstance", async () => {
-        await workspace.current?.flush();
-        await loadDocument(await client.session(), "File opened from second instance");
+        try {
+          await workspace.current?.flush();
+          await loadDocument(await client.session(), "File opened from second instance");
+        } catch (error) {
+          setOpenError(String(error));
+        }
       }),
     );
     cancel.push(
@@ -1056,13 +1079,25 @@ function App() {
     );
     runtime.OnFileDrop((_x, _y, paths) => {
       void (async () => {
-        await workspace.current?.flush();
-        let session = sessionRef.current;
-        for (const path of paths) session = await client.openDropped(path);
-        await loadDocument(
-          session,
-          paths.length === 1 ? "File opened" : `Opened ${paths.length} files`,
-        );
+        let session: SessionState | undefined;
+        let opened = 0;
+        const failures: string[] = [];
+        try {
+          await workspace.current?.flush();
+          for (const path of paths) {
+            try {
+              session = await client.openDropped(path);
+              opened++;
+            } catch (error) {
+              failures.push(`${path.split(/[\\/]/).at(-1)}: ${String(error)}`);
+            }
+          }
+          if (session)
+            await loadDocument(session, opened === 1 ? "File opened" : `Opened ${opened} files`);
+        } catch (error) {
+          failures.push(String(error));
+        }
+        if (failures.length) setOpenError(failures.join("\n"));
       })();
     }, true);
     return () => {
@@ -1169,7 +1204,7 @@ function App() {
         <Sidebar
           session={displaySession}
           collapsed={sidebarCollapsed}
-          outline={outline}
+          outline={active?.previewOnly ? [] : outline}
           onCollapse={() => setSidebarCollapsed((value) => !value)}
           onOpen={() => void open()}
           onNew={(format) => void create(format)}
@@ -1240,7 +1275,7 @@ function App() {
             <div className="document-actions flex gap-1.5 flex-shrink-0">
               <button
                 className="icon-btn"
-                disabled={!undoAvailable}
+                disabled={readOnly || !undoAvailable}
                 title="Undo"
                 onClick={() => workspace.current?.undo()}
               >
@@ -1248,7 +1283,7 @@ function App() {
               </button>
               <button
                 className="icon-btn"
-                disabled={!redoAvailable}
+                disabled={readOnly || !redoAvailable}
                 title="Redo"
                 onClick={() => workspace.current?.redo()}
               >
@@ -1291,35 +1326,64 @@ function App() {
             </div>
           )}
 
+          {openError && (
+            <section className="external-change-banner open-error" role="alert">
+              <div className="external-change-copy">
+                <strong>Could not open file</strong>
+                <span>{openError}</span>
+              </div>
+              <button
+                type="button"
+                className="external-change-dismiss"
+                aria-label="Dismiss open error"
+                onClick={() => setOpenError("")}
+              >
+                <X />
+              </button>
+            </section>
+          )}
           <div className="document-stage relative flex-1 flex overflow-hidden">
-            <DocumentWorkspace
-              key={`${active?.id ?? "empty"}-${state.contentVersion}`}
-              ref={workspace}
-              note={activeDocument}
-              initialContent={state.content}
-              viewMode={state.viewMode}
-              textSize={preferences.textSize}
-              smartQuotes={preferences.smartQuotes}
-              themeKey={`${preferences.palette}-${preferences.themeMode}-${prefersDark}`}
-              findOpen={findOpen}
-              onCloseFind={() => setFindOpen(false)}
-              onSession={acceptSession}
-              onDocument={loadDocument}
-              onDirty={setActiveDirty}
-              onStatus={setStatus}
-              onStats={setStats}
-              onOutline={setOutline}
-              onHistoryAvailability={updateHistoryAvailability}
-              onTextZoom={adjustTextZoom}
-              onEditTaskSource={(offset) => {
-                const source = workspace.current?.getContent() ?? state.content;
-                const line = source.slice(0, offset).split("\n").length - 1;
-                chooseView("markdown");
-                requestAnimationFrame(() => workspace.current?.goToLine(line));
-              }}
-            />
+            {active?.previewOnly ? (
+              <PagedTextViewer
+                key={active.id}
+                note={active}
+                textSize={preferences.textSize}
+                findOpen={findOpen}
+                onCloseFind={() => setFindOpen(false)}
+                onDocument={loadDocument}
+                onStats={setStats}
+                onStatus={setStatus}
+              />
+            ) : (
+              <DocumentWorkspace
+                key={`${active?.id ?? "empty"}-${state.contentVersion}`}
+                ref={workspace}
+                note={activeDocument}
+                initialContent={state.content}
+                viewMode={state.viewMode}
+                textSize={preferences.textSize}
+                smartQuotes={preferences.smartQuotes}
+                themeKey={`${preferences.palette}-${preferences.themeMode}-${prefersDark}`}
+                findOpen={findOpen}
+                onCloseFind={() => setFindOpen(false)}
+                onSession={acceptSession}
+                onDocument={loadDocument}
+                onDirty={setActiveDirty}
+                onStatus={setStatus}
+                onStats={setStats}
+                onOutline={setOutline}
+                onHistoryAvailability={updateHistoryAvailability}
+                onTextZoom={adjustTextZoom}
+                onEditTaskSource={(offset) => {
+                  const source = workspace.current?.getContent() ?? state.content;
+                  const line = source.slice(0, offset).split("\n").length - 1;
+                  chooseView("markdown");
+                  requestAnimationFrame(() => workspace.current?.goToLine(line));
+                }}
+              />
+            )}
             <HistoryPanel
-              open={historyOpen}
+              open={historyOpen && !active?.previewOnly}
               note={active}
               currentContent={() => workspace.current?.getContent() ?? state.content}
               onClose={() => setHistoryOpen(false)}

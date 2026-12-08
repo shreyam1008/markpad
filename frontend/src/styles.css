@@ -1940,6 +1940,101 @@ textarea {
   background: var(--mp-paper);
 }
 
+.open-error .external-change-copy {
+  min-width: 0;
+  max-height: 8rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.paged-text-viewer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.paged-text-rail,
+.paged-text-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--mp-border-soft);
+}
+
+.paged-text-summary {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.paged-text-summary span,
+.paged-text-range {
+  color: var(--mp-muted);
+}
+
+.paged-text-tools,
+.paged-text-navigation form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.paged-text-navigation {
+  justify-content: flex-start;
+  font-size: 12px;
+}
+
+.paged-text-navigation input {
+  width: 8ch;
+  padding: 4px;
+  border: 1px solid var(--mp-border);
+  border-radius: 4px;
+  background: var(--mp-editor);
+}
+
+.paged-text-error {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--mp-danger-hover);
+  background: var(--mp-danger-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.paged-text-scroll {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.paged-text-source {
+  margin: 0;
+  padding: 16px 24px;
+  color: var(--mp-syntax-text);
+  font-family: var(--mp-font-code);
+  line-height: var(--mp-editor-line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  user-select: text;
+}
+
+.paged-text-source mark {
+  background: var(--mp-selected-strong);
+  color: var(--mp-ink);
+}
+
+.paged-text-source .hljs-punctuation {
+  color: var(--mp-syntax-meta);
+}
+
 .preview-pane .markdown-body {
   min-height: 100% !important;
   min-width: 0;

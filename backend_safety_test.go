@@ -58,7 +58,7 @@ func TestReadOpenFileEnforcesEditableLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := file.Truncate(maxEditableFileSize + 1); err != nil {
+	if err := file.Truncate(maxInitialTextSize + 1); err != nil {
 		file.Close()
 		t.Fatal(err)
 	}

@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	maxEditableFileSize  = 2 << 20
+	maxInitialTextSize   = 2 << 20
+	maxEditableFileSize  = 8 << 20 // Stay below the 10 MiB source fingerprint limit.
 	maxReadOnlyFileSize  = 50 << 20
 	maxMarkdownImageSize = 8 << 20
 )
@@ -23,7 +24,7 @@ func canonicalPath(path string) string {
 }
 
 func readOpenFile(path string) ([]byte, error) {
-	limit := int64(maxEditableFileSize)
+	limit := int64(maxInitialTextSize)
 	if isReadOnlyAsset(path) {
 		limit = maxReadOnlyFileSize
 	}
@@ -40,6 +41,9 @@ func readFileWithinLimit(path string, limit int64) ([]byte, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("only regular files can be opened")
 	}
 	if info.Size() > limit {
 		return nil, fmt.Errorf("file is too large to open in %s (%d MiB limit)", brand.ProductName, limit>>20)

@@ -43,6 +43,7 @@ export interface EditorHandle {
   readonly lineHeight?: number;
   focus(): void;
   setSelectionRange(start: number, end: number): void;
+  revealSelection?(): void;
   undo?(): boolean;
   redo?(): boolean;
 }
@@ -146,7 +147,7 @@ export function languageKeyForPath(path = ""): string {
   const extension = fileExtension(path);
   if (["js", "mjs", "cjs", "jsx"].includes(extension)) return "javascript";
   if (["ts", "tsx"].includes(extension)) return "typescript";
-  if (["json", "jsonc"].includes(extension)) return "json";
+  if (["json", "jsonc", "jsonl", "ndjson"].includes(extension)) return "json";
   if (["html", "htm", "svg", "vue", "svelte"].includes(extension)) return "xml";
   if (extension === "scss") return "scss";
   if (extension === "less") return "less";
@@ -296,6 +297,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const initialCursorRef = useRef(initialCursor);
   const initialScrollRef = useRef(initialScrollTop);
   const syncing = useRef(false);
+  const renderedValue = useRef(value);
   const languageRequest = useRef(0);
   const onChangeRef = useRef(onChange);
   const onScrollRef = useRef(onScroll);
@@ -313,6 +315,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     const updateListener = EditorView.updateListener.of((update) => {
       if (update.docChanged && !syncing.current) {
         const next = update.state.doc.toString();
+        renderedValue.current = next;
         const selection = update.state.selection.main;
         onChangeRef.current(next, selection.from, selection.to);
       }
@@ -351,6 +354,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       ],
     });
     const currentView = new EditorView({ state, parent: target });
+    renderedValue.current = initialValue.current;
     const handleScroll = () => onScrollRef.current?.();
     currentView.scrollDOM.addEventListener("scroll", handleScroll, { passive: true });
     view.current = currentView;
@@ -370,8 +374,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   useEffect(() => {
     const currentView = view.current;
     if (!currentView) return;
-    const current = currentView.state.doc.toString();
-    if (current === value) return;
+    if (renderedValue.current === value) return;
     syncing.current = true;
     currentView.dispatch({
       changes: { from: 0, to: currentView.state.doc.length, insert: value },
@@ -382,6 +385,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       annotations: Transaction.addToHistory.of(false),
     });
     syncing.current = false;
+    renderedValue.current = value;
   }, [value]);
 
   useEffect(() => {
@@ -437,6 +441,13 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         currentView.dispatch({
           selection: { anchor: clamp(start, max), head: clamp(end, max) },
           scrollIntoView: false,
+        });
+      },
+      revealSelection() {
+        const editor = view.current;
+        if (!editor) return;
+        editor.dispatch({
+          effects: EditorView.scrollIntoView(editor.state.selection.main, { y: "center" }),
         });
       },
       undo() {

@@ -6,6 +6,8 @@ const text = new Set(["txt", "log", "csv", "tsv"]);
 const code = new Set([
   "json",
   "jsonc",
+  "jsonl",
+  "ndjson",
   "yaml",
   "yml",
   "xml",
@@ -69,7 +71,19 @@ const code = new Set([
 ]);
 const images = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "ico"]);
 const ebooks = new Set(["epub", "mobi", "azw", "azw3", "fb2"]);
-const office = new Set(["doc", "docx", "odt", "rtf", "pages"]);
+const office = new Set([
+  "doc",
+  "docx",
+  "odt",
+  "rtf",
+  "pages",
+  "xls",
+  "xlsx",
+  "ods",
+  "ppt",
+  "pptx",
+  "odp",
+]);
 const archives = new Set(["zip", "tar", "gz", "bz2", "xz", "7z", "rar"]);
 
 export function fileExtension(path = ""): string {
@@ -102,15 +116,16 @@ export function isReadOnly(type: FileType): boolean {
   return ["pdf", "image", "ebook", "office", "archive"].includes(type);
 }
 
-export function availableViews(type: FileType): ViewMode[] {
-  if (isReadOnly(type)) return ["viewer"];
+export function availableViews(type: FileType, note?: NoteInfo): ViewMode[] {
+  if (note?.previewOnly || isReadOnly(type)) return ["viewer"];
+  if (note?.largeEditor) return ["markdown"];
   if (type === "md") return ["markdown", "split", "viewer"];
   return ["markdown", "viewer"];
 }
 
 export function defaultView(note?: NoteInfo): ViewMode {
   if (!note) return "markdown";
-  const supported = availableViews(fileType(note.path, note.kind));
+  const supported = availableViews(fileType(note.path, note.kind), note);
   const saved = supported.find((mode) => mode === note.viewMode);
   if (saved) return saved;
   if (!note.path && supported.includes("markdown")) return "markdown";

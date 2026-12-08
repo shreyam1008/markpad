@@ -13,6 +13,8 @@ export type {
     SaveConflictInfo,
     SaveResult,
     SessionState,
+    TextMatch,
+    TextPage,
     UpdateInfo,
     UpdateProgress
 } from "./models.js";
