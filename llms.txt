@@ -6,7 +6,7 @@
 
 Canonical site: https://quillpane.shreyam1008.com.np/
 Repository: https://github.com/shreyam1008/markpad
-Website downloads: v0.15.0
+Website downloads: v0.15.1
 Maintainer: Shreyam Adhikari — https://shreyam1008.com.np/
 
 ## Public documentation
