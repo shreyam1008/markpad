@@ -1,5 +1,11 @@
 # TODO
 
+## 0.15.1 — Large files
+
+- [x] Preview and search large local text files.
+- [x] Indent JSON in the preview and offer editing for supported files up to 8 MiB.
+- [x] Show errors when a file can't be opened or edited.
+
 ## 0.15.0 — Native runtime upgrade
 
 - [x] Adopt Wails 3 services, generated TypeScript bindings, typed events, and native window APIs.

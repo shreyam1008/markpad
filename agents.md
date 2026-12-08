@@ -201,6 +201,7 @@ simultaneous publication or silently leaving an old store release behind.
 
 | Version | Highlights |
 |---|---|
+| 0.15.1 | Searchable large-file previews, display-only JSON indentation, and optional editing up to 8 MiB |
 | 0.15.0 | Wails 3, the same user data locations, and measured preview, draft and history improvements |
 | 0.13.3 | Public Quillpane name and canonical custom domain with Markpad compatibility anchors preserved |
 | 0.13.2 | Platform-aware Linux chrome without the duplicate GTK menu, with a subtle frame and sharper controls |

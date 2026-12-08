@@ -4,10 +4,90 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"markpad/internal/session"
 )
+
+func TestLargeJSONOpensAndSavesWithoutTruncation(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "large.JSON")
+	row := "    \"" + strings.Repeat("0123456789", 600) + "🪶\",\n"
+	initial := "{\n  \"data\": [\n" + strings.Repeat(row, 883) + "    \"end\"\n  ]\n}\n"
+	if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	app := newDocumentTestApp(t)
+	state, err := app.OpenDroppedFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := app.sess.Find(state.ActiveID)
+	if doc == nil || doc.Path != canonicalPath(path) || !doc.PreviewOnly {
+		t.Fatal("the large JSON file did not open as a preview")
+	}
+	if _, err := os.Stat(app.store.DraftPath(doc)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("preview created recovery storage: %v", err)
+	}
+	if _, err := app.SaveActive("", true); err == nil {
+		t.Fatal("the preview accepted a save")
+	}
+	restored, err := app.store.Load()
+	if err != nil || restored.Find(doc.ID) != nil || len(restored.RecentFiles) != 1 {
+		t.Fatalf("preview was not saved in Recents only: %v", err)
+	}
+	if _, err := app.EditTextPreview(doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if opened, err := app.GetActiveContent(); err != nil || opened != initial {
+		t.Fatalf("open returned %d of %d bytes: %v", len(opened), len(initial), err)
+	}
+
+	edited := strings.Replace(initial, `"end"`, `"edited"`, 1)
+	if err := app.UpdateContent(doc.ID, edited, true); err != nil {
+		t.Fatal(err)
+	}
+	restored, err = app.store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered := restored.Find(doc.ID)
+	if recovered == nil || !recovered.Dirty || !recovered.LargeEditor {
+		t.Fatal("the editable large draft did not survive reload")
+	}
+	if draft, err := app.store.ReadDraft(recovered); err != nil || draft != edited {
+		t.Fatalf("recovery returned %d of %d bytes: %v", len(draft), len(edited), err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil || string(before) != initial {
+		t.Fatal("previewing or drafting changed the source before Save")
+	}
+	result, err := app.SaveActive(edited, false)
+	if err != nil || result.Conflict != nil {
+		t.Fatalf("normal save failed: %v (%+v)", err, result.Conflict)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || string(saved) != edited {
+		t.Fatalf("save wrote %d of %d bytes: %v", len(saved), len(edited), err)
+	}
+
+	otherPath := filepath.Join(filepath.Dir(path), "handoff.txt")
+	if err := os.WriteFile(otherPath, []byte("handoff source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.OpenDroppedFile(otherPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.SaveActive(edited, true, doc.ID); err == nil {
+		t.Fatal("a stale Save from the large editor wrote to the newly opened file")
+	}
+	if other, err := os.ReadFile(otherPath); err != nil || string(other) != "handoff source" {
+		t.Fatal("opening a different file did not protect its bytes from a stale Save")
+	}
+}
 
 func TestSaveActiveProtectsExternalEditAndPersistsRecoveryDraft(t *testing.T) {
 	t.Parallel()

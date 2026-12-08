@@ -50,7 +50,18 @@ and 2.45 s. The Wails 3 candidate used about 5 MiB more settled memory than that
 optimized Wails 2 build on the ordinary note. See [the earlier measurements](docs/performance-2026-09.md)
 for the long-text and highlighting tradeoffs.
 
-Keep per-document costs bounded: the existing editable-file boundary is 2 MiB, image boundary 50 MiB, syntax-highlight cutoff 200,000 characters or 2,000 lines, browser history at most 80 states/1,000,000 characters (retaining the minimum large undo states), saved history 50 snapshots per document, and pre-save verification at most 10 MiB. Relative Markdown images retain their existing count/byte limits. PDF data is handed to the OS. Atomic persistence, recoverable drafts and external-modification protection must not be weakened to save RAM.
+Keep per-document costs bounded: ordinary text opens as a whole up to 2 MiB.
+Larger text and unusually long lines use disk-backed pages of about 16 KiB.
+The opt-in large-file editor is capped at 8 MiB, 64 KiB per line, and 150,000
+lines. The image boundary is 50 MiB, the viewer syntax-highlight cutoff is
+200,000 characters or 2,000 lines, and saved history keeps up to 50 snapshots
+per document. The textarea history keeps at most 80 states/1,000,000 characters
+(retaining the minimum large undo states). Pre-save verification hashes at most
+10 MiB. Relative Markdown images retain their existing count/byte limits. PDF
+data is handed to the OS. Atomic persistence, recoverable drafts and
+external-modification protection must not be weakened to save RAM.
+See the [large-file measurements](docs/performance-large-files-2026-12.md)
+for the paged preview and editor.
 
 ## Dependency and verification rules
 

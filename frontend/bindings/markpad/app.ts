@@ -59,6 +59,22 @@ export function DownloadAndOpenUpdate(): $CancellablePromise<string> {
     return $Call.ByID(252503435);
 }
 
+/**
+ * EditTextPreview promotes the active preview after reading the complete source
+ * and establishing the same save baseline as other editable documents.
+ */
+export function EditTextPreview(id: string): $CancellablePromise<$models.SessionState> {
+    return $Call.ByID(3702882726, id);
+}
+
+/**
+ * FindTextPreview searches bytes from start and wraps once. It holds no session
+ * lock while scanning; cancelling the Wails call stops between disk reads.
+ */
+export function FindTextPreview(id: string, query: string, start: number): $CancellablePromise<$models.TextMatch | null> {
+    return $Call.ByID(302052355, id, query, start);
+}
+
 export function GetActiveContent(): $CancellablePromise<string> {
     return $Call.ByID(1376604662);
 }
@@ -147,11 +163,18 @@ export function ReadMarkdownAsset(markdownPath: string, source: string): $Cancel
 }
 
 /**
+ * ReadTextPage serves a bounded window of an open read-only text preview.
+ */
+export function ReadTextPage(id: string, index: number, indent: boolean, refresh: boolean): $CancellablePromise<$models.TextPage> {
+    return $Call.ByID(2284818621, id, index, indent, refresh);
+}
+
+/**
  * ReloadActiveFromDisk is an explicit conflict resolution. The Quillpane draft
  * is saved in history before the disk version becomes the clean recovery copy.
  */
-export function ReloadActiveFromDisk(markpadContent: string): $CancellablePromise<$models.SessionState> {
-    return $Call.ByID(1986643543, markpadContent);
+export function ReloadActiveFromDisk(markpadContent: string, ...expectedID: string[]): $CancellablePromise<$models.SessionState> {
+    return $Call.ByID(1986643543, markpadContent, expectedID);
 }
 
 export function RemoveRecent(path: string): $CancellablePromise<$models.SessionState> {
@@ -174,12 +197,12 @@ export function RevertContent(id: string, content: string, dirty: boolean): $Can
     return $Call.ByID(3798358060, id, content, dirty);
 }
 
-export function SaveActive(content: string, overwrite: boolean): $CancellablePromise<$models.SaveResult> {
-    return $Call.ByID(2791547962, content, overwrite);
+export function SaveActive(content: string, overwrite: boolean, ...expectedID: string[]): $CancellablePromise<$models.SaveResult> {
+    return $Call.ByID(2791547962, content, overwrite, expectedID);
 }
 
-export function SaveAsDialog(content: string): $CancellablePromise<$models.SessionState> {
-    return $Call.ByID(1656982080, content);
+export function SaveAsDialog(content: string, ...expectedID: string[]): $CancellablePromise<$models.SessionState> {
+    return $Call.ByID(1656982080, content, expectedID);
 }
 
 export function SetActive(id: string): $CancellablePromise<void> {

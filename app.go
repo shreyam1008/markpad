@@ -21,11 +21,13 @@ import (
 )
 
 type App struct {
-	desktop      *application.App
-	window       *application.WebviewWindow
-	store        *session.Store
-	sess         *session.Session
-	pendingFiles []string
+	desktop        *application.App
+	window         *application.WebviewWindow
+	store          *session.Store
+	sess           *session.Session
+	pendingFiles   []string
+	openFailures   []string
+	previewSources map[string]os.FileInfo
 	// Wails calls can overlap with draft writes and single-instance handoffs.
 	contentMu     sync.Mutex
 	ready         bool
@@ -52,15 +54,20 @@ func (a *App) startup() {
 		return
 	}
 	a.sess = sess
-	a.openPendingFilesLocked()
+	a.openFailures = append(a.openFailures, a.openPendingFilesLocked()...)
 }
 
-func (a *App) openPendingFilesLocked() {
+func (a *App) openPendingFilesLocked() []string {
+	var failures []string
 	for _, path := range a.pendingFiles {
-		a.recordBackgroundError("open launch file", a.openPathLocked(path))
+		if err := a.openPathLocked(path); err != nil {
+			a.recordBackgroundError("open launch file", err)
+			failures = append(failures, fmt.Sprintf("%s: %v", filepath.Base(path), err))
+		}
 	}
 	a.pendingFiles = nil
 	a.refreshWindowTitle()
+	return failures
 }
 
 func (a *App) windowReady() {
@@ -70,9 +77,21 @@ func (a *App) windowReady() {
 		return
 	}
 	a.ready = true
-	a.openPendingFilesLocked()
+	failures := append(a.openFailures, a.openPendingFilesLocked()...)
+	a.openFailures = nil
 	a.contentMu.Unlock()
 	a.showRecoveryNotice()
+	a.showOpenFailures(failures)
+}
+
+func (a *App) showOpenFailures(failures []string) {
+	if len(failures) == 0 || a.desktop == nil || a.window == nil {
+		return
+	}
+	dialog := a.desktop.Dialog.Warning().SetTitle("Could not open file").
+		SetMessage(strings.Join(failures, "\n\n")).AttachToWindow(a.window)
+	dialog.AddButton("OK").SetAsDefault()
+	dialog.Show()
 }
 
 func (a *App) showRecoveryNotice() {
@@ -95,31 +114,39 @@ func (a *App) onSecondInstanceLaunch(data application.SecondInstanceData) {
 	}
 	paths := launchFilePaths(args, data.WorkingDir)
 	absolute := paths[:0]
+	var rejected []string
 	for _, path := range paths {
 		// Wails v2 used a different wire field for its working directory.
 		// If an old binary launched us, never resolve its relative path against ours.
 		if !filepath.IsAbs(path) {
-			a.recordBackgroundError("open launch file", fmt.Errorf("second instance did not supply an absolute path: %q", path))
+			err := fmt.Errorf("second instance did not supply an absolute path: %q", path)
+			a.recordBackgroundError("open launch file", err)
+			rejected = append(rejected, err.Error())
 			continue
 		}
 		absolute = append(absolute, path)
 	}
-	a.openLaunchedFiles(absolute)
+	a.openLaunchedFiles(absolute, rejected...)
 }
 
-func (a *App) openLaunchedFiles(paths []string) {
+func (a *App) openLaunchedFiles(paths []string, rejected ...string) {
 	a.contentMu.Lock()
 	a.pendingFiles = append(a.pendingFiles, paths...)
 	if !a.ready {
+		a.openFailures = append(a.openFailures, rejected...)
 		a.contentMu.Unlock()
 		return
 	}
-	a.openPendingFilesLocked()
+	pending := len(a.pendingFiles)
+	failures := a.openPendingFilesLocked()
 	a.contentMu.Unlock()
 	a.window.UnMinimise()
 	a.window.Show()
 	a.window.Focus()
-	a.emit("secondInstance")
+	if pending > len(failures) {
+		a.emit("secondInstance")
+	}
+	a.showOpenFailures(append(failures, rejected...))
 }
 
 func (a *App) shutdown() {
@@ -178,18 +205,20 @@ func (a *App) QuitWithoutSaving() {
 // ---------- Types returned to frontend ----------
 
 type NoteInfo struct {
-	TaskBoard bool   `json:"taskBoard"`
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Path      string `json:"path"`
-	Dirty     bool   `json:"dirty"`
-	Star      bool   `json:"star"`
-	Kind      string `json:"kind"`
-	ViewMode  string `json:"viewMode"`
-	Size      int64  `json:"size"`
-	ScrollTop int    `json:"scrollTop"`
-	ViewTop   int    `json:"viewTop"`
-	Cursor    int    `json:"cursor"`
+	TaskBoard   bool   `json:"taskBoard"`
+	PreviewOnly bool   `json:"previewOnly,omitempty"`
+	LargeEditor bool   `json:"largeEditor,omitempty"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Path        string `json:"path"`
+	Dirty       bool   `json:"dirty"`
+	Star        bool   `json:"star"`
+	Kind        string `json:"kind"`
+	ViewMode    string `json:"viewMode"`
+	Size        int64  `json:"size"`
+	ScrollTop   int    `json:"scrollTop"`
+	ViewTop     int    `json:"viewTop"`
+	Cursor      int    `json:"cursor"`
 }
 
 type RecentInfo struct {
@@ -298,18 +327,20 @@ func (a *App) sessionStateLocked() SessionState {
 			}
 		}
 		state.Notes = append(state.Notes, NoteInfo{
-			TaskBoard: doc.TaskBoard,
-			ID:        doc.ID,
-			Title:     doc.Title,
-			Path:      doc.Path,
-			Dirty:     doc.Dirty,
-			Star:      star,
-			Kind:      summary.kind,
-			ViewMode:  doc.ViewMode,
-			Size:      summary.size,
-			ScrollTop: doc.ScrollTop,
-			ViewTop:   doc.ViewTop,
-			Cursor:    doc.Cursor,
+			TaskBoard:   doc.TaskBoard,
+			PreviewOnly: doc.PreviewOnly,
+			LargeEditor: doc.LargeEditor,
+			ID:          doc.ID,
+			Title:       doc.Title,
+			Path:        doc.Path,
+			Dirty:       doc.Dirty,
+			Star:        star,
+			Kind:        summary.kind,
+			ViewMode:    doc.ViewMode,
+			Size:        summary.size,
+			ScrollTop:   doc.ScrollTop,
+			ViewTop:     doc.ViewTop,
+			Cursor:      doc.Cursor,
 		})
 	}
 	for _, bm := range a.sess.Bookmarks {
@@ -352,7 +383,7 @@ func (a *App) GetNoteContent(id string) (string, error) {
 // missing draft; never replace an existing dirty draft with its saved source.
 // Reading the source fallback must not refresh the external-change baseline.
 func (a *App) readRecoveryContent(doc *session.Document) (string, error) {
-	if doc == nil || isReadOnlyPath(doc.Path) {
+	if doc == nil || readOnlyDocument(doc) {
 		return "", nil
 	}
 	data, err := os.ReadFile(a.store.DraftPath(doc))
@@ -363,12 +394,9 @@ func (a *App) readRecoveryContent(doc *session.Document) (string, error) {
 		return "", fmt.Errorf("read recovery draft for %q: %w", doc.Title, err)
 	}
 	if doc.Path != "" {
-		data, err = readOpenFile(doc.Path)
+		data, err = readEditableSource(doc)
 		if err != nil {
 			return "", fmt.Errorf("recover %q from its saved file: %w", doc.Title, err)
-		}
-		if looksBinary(data) {
-			data = nil
 		}
 	}
 	content := string(data)
@@ -381,7 +409,7 @@ func (a *App) readRecoveryContent(doc *session.Document) (string, error) {
 // Validate recovery before changing the active document. Ordinary switches only
 // check the existing file; they do not read or rewrite its complete contents.
 func (a *App) ensureRecoveryContent(doc *session.Document) error {
-	if doc == nil || isReadOnlyPath(doc.Path) {
+	if doc == nil || readOnlyDocument(doc) {
 		return nil
 	}
 	file, err := os.Open(a.store.DraftPath(doc))
@@ -431,7 +459,7 @@ func (a *App) SetViewMode(id string, mode string) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
-	if doc == nil || doc.ViewMode == mode {
+	if doc == nil || doc.PreviewOnly || doc.LargeEditor || doc.ViewMode == mode {
 		return
 	}
 	a.sess.RememberViewMode(doc, mode)
@@ -442,7 +470,7 @@ func (a *App) UpdateReadPosition(id string, scrollTop int, viewTop int, cursor i
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
-	if doc == nil {
+	if doc == nil || doc.PreviewOnly {
 		return nil
 	}
 	doc.ScrollTop = scrollTop
@@ -483,7 +511,7 @@ func (a *App) UpdateContent(id string, content string, dirty bool) error {
 	if doc == nil {
 		return nil
 	}
-	if isReadOnlyPath(doc.Path) {
+	if readOnlyDocument(doc) {
 		return nil
 	}
 	title := doc.Title
@@ -509,7 +537,7 @@ func (a *App) UpdateContent(id string, content string, dirty bool) error {
 func (a *App) MarkDirty(id string) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
-	if doc := a.sess.Find(id); doc != nil && !isReadOnlyPath(doc.Path) {
+	if doc := a.sess.Find(id); doc != nil && !readOnlyDocument(doc) {
 		doc.Dirty = true
 	}
 }
@@ -518,7 +546,7 @@ func (a *App) RevertContent(id string, content string, dirty bool) SessionState 
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
-	if doc == nil || isReadOnlyPath(doc.Path) {
+	if doc == nil || readOnlyDocument(doc) {
 		return a.sessionStateLocked()
 	}
 	doc.Dirty = dirty
@@ -531,21 +559,23 @@ func (a *App) RevertContent(id string, content string, dirty bool) SessionState 
 	return a.sessionStateLocked()
 }
 
-func (a *App) SaveActive(content string, overwrite bool) (SaveResult, error) {
+func (a *App) SaveActive(content string, overwrite bool, expectedID ...string) (SaveResult, error) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
-	doc := a.sess.Active()
-	if doc == nil {
-		return SaveResult{Session: a.sessionStateLocked()}, fmt.Errorf("no active note")
+	doc, err := a.activeDocumentForWrite(expectedID)
+	if err != nil {
+		return SaveResult{Session: a.sessionStateLocked()}, err
 	}
 	if doc.Path == "" {
-		state, err := a.saveAsDialogLocked(content)
+		state, err := a.saveAsDialogLocked(doc, content)
 		return SaveResult{Session: state}, err
 	}
-	if isReadOnlyPath(doc.Path) {
+	if readOnlyDocument(doc) {
 		return SaveResult{Session: a.sessionStateLocked()}, fmt.Errorf("read-only document: open externally to edit")
 	}
-	var err error
+	if doc.LargeEditor && len(content) > maxEditableFileSize {
+		return SaveResult{Session: a.sessionStateLocked()}, fmt.Errorf("this editor saves files up to %d MiB; the draft remains open", maxEditableFileSize>>20)
+	}
 	if overwrite {
 		err = a.store.OverwriteToDisk(doc, content)
 	} else {
@@ -587,7 +617,7 @@ func (a *App) CheckExternalChange(id string) (*SaveConflictInfo, error) {
 		return nil, nil
 	}
 	doc := a.sess.Find(id)
-	if doc == nil || doc.Path == "" || isReadOnlyPath(doc.Path) {
+	if doc == nil || doc.Path == "" || readOnlyDocument(doc) {
 		return nil, nil
 	}
 	changed, err := a.store.CheckExternalChange(doc)
@@ -599,24 +629,23 @@ func (a *App) CheckExternalChange(id string) (*SaveConflictInfo, error) {
 
 // ReloadActiveFromDisk is an explicit conflict resolution. The Quillpane draft
 // is saved in history before the disk version becomes the clean recovery copy.
-func (a *App) ReloadActiveFromDisk(markpadContent string) (SessionState, error) {
+func (a *App) ReloadActiveFromDisk(markpadContent string, expectedID ...string) (SessionState, error) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
-	doc := a.sess.Active()
-	if doc == nil || doc.Path == "" {
+	doc, err := a.activeDocumentForWrite(expectedID)
+	if err != nil {
+		return a.sessionStateLocked(), err
+	}
+	if doc.Path == "" {
 		return a.sessionStateLocked(), fmt.Errorf("active note has no source file")
 	}
-	if isReadOnlyPath(doc.Path) {
+	if readOnlyDocument(doc) {
 		return a.sessionStateLocked(), fmt.Errorf("read-only document: open externally to reload")
 	}
-	diskContent, err := readOpenFile(doc.Path)
+	diskContent, err := readEditableSource(doc)
 	if err != nil {
 		return a.sessionStateLocked(), fmt.Errorf("reload source file: %w", err)
 	}
-	if looksBinary(diskContent) {
-		return a.sessionStateLocked(), fmt.Errorf("source file is no longer editable text")
-	}
-
 	oldDocument := *doc
 	if doc.SourceState != nil {
 		oldState := *doc.SourceState
@@ -657,16 +686,38 @@ func (a *App) ReloadActiveFromDisk(markpadContent string) (SessionState, error) 
 	return a.sessionStateLocked(), nil
 }
 
-func (a *App) SaveAsDialog(content string) (SessionState, error) {
+func (a *App) SaveAsDialog(content string, expectedID ...string) (SessionState, error) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
-	return a.saveAsDialogLocked(content)
+	doc, err := a.activeDocumentForWrite(expectedID)
+	if err != nil {
+		return a.sessionStateLocked(), err
+	}
+	return a.saveAsDialogLocked(doc, content)
 }
 
-func (a *App) saveAsDialogLocked(content string) (SessionState, error) {
+// A native open can change the active tab while the frontend is flushing a
+// draft. Reject an editor payload that belongs to a different document.
+func (a *App) activeDocumentForWrite(expectedID []string) (*session.Document, error) {
+	if a.sess == nil {
+		return nil, fmt.Errorf("session storage is unavailable")
+	}
 	doc := a.sess.Active()
 	if doc == nil {
-		return a.sessionStateLocked(), fmt.Errorf("no active note")
+		return nil, fmt.Errorf("no active note")
+	}
+	if len(expectedID) > 0 && doc.ID != expectedID[0] {
+		return nil, fmt.Errorf("the active file changed; switch back to continue")
+	}
+	return doc, nil
+}
+
+func (a *App) saveAsDialogLocked(doc *session.Document, content string) (SessionState, error) {
+	if readOnlyDocument(doc) {
+		return a.sessionStateLocked(), fmt.Errorf("read-only document: open externally to edit")
+	}
+	if doc.LargeEditor && len(content) > maxEditableFileSize {
+		return a.sessionStateLocked(), fmt.Errorf("this editor saves files up to %d MiB; the draft remains open", maxEditableFileSize>>20)
 	}
 	defaultName := "Untitled." + draftExtension(doc.Format)
 	if doc.Path != "" {
@@ -754,11 +805,11 @@ func (a *App) OpenFileDialog() (SessionState, error) {
 			{DisplayName: "All Files", Pattern: "*"},
 			{DisplayName: "Markdown", Pattern: "*.md;*.markdown;*.mdx"},
 			{DisplayName: "Text & Logs", Pattern: "*.txt;*.log;*.csv;*.tsv;*.env;*.gitignore;*.editorconfig"},
-			{DisplayName: "Data & Config", Pattern: "*.json;*.yaml;*.yml;*.xml;*.toml;*.ini;*.cfg;*.conf;*.properties"},
+			{DisplayName: "Data & Config", Pattern: "*.json;*.jsonc;*.jsonl;*.ndjson;*.yaml;*.yml;*.xml;*.toml;*.ini;*.cfg;*.conf;*.properties"},
 			{DisplayName: "Code", Pattern: "*.py;*.js;*.ts;*.jsx;*.tsx;*.go;*.rs;*.rb;*.lua;*.java;*.c;*.cpp;*.h;*.cs;*.php;*.swift;*.kt;*.dart;*.r;*.sql"},
 			{DisplayName: "Shell & Scripts", Pattern: "*.sh;*.bash;*.zsh;*.fish;*.ps1;*.bat;*.cmd"},
 			{DisplayName: "Web", Pattern: "*.html;*.htm;*.css;*.scss;*.less;*.svg;*.vue;*.svelte"},
-			{DisplayName: "Documents", Pattern: "*.pdf;*.epub;*.mobi;*.azw;*.azw3;*.fb2;*.doc;*.docx;*.odt;*.rtf"},
+			{DisplayName: "Documents", Pattern: "*.pdf;*.epub;*.mobi;*.azw;*.azw3;*.fb2;*.doc;*.docx;*.odt;*.rtf;*.xls;*.xlsx;*.ods;*.ppt;*.pptx;*.odp"},
 			{DisplayName: "Images & Archives", Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.zip;*.tar;*.gz;*.7z;*.rar"},
 		},
 	}).PromptForSingleSelection()
@@ -805,6 +856,9 @@ func (a *App) openPathLocked(path string) error {
 	if info.IsDir() {
 		return fmt.Errorf("open an individual file, not a folder")
 	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("only regular files can be opened")
+	}
 	path = canonicalPath(path)
 	if doc := a.sess.FindFile(path); doc != nil {
 		if err := a.ensureRecoveryContent(doc); err != nil {
@@ -822,14 +876,21 @@ func (a *App) openPathLocked(path string) error {
 	var content string
 	var snapshot bool
 	if !isReadOnlyPath(path) {
-		data, err := readOpenFile(path)
+		if info.Size() > maxInitialTextSize {
+			return a.openTextPreviewLocked(path)
+		}
+		data, err := readFileWithinLimit(path, maxInitialTextSize)
 		if err != nil {
 			return err
 		}
-		if !looksBinary(data) {
-			content = string(data)
-			snapshot = true
+		if !isUTF8Text(data) {
+			return fmt.Errorf("this file is not UTF-8 text; open it with its associated application")
 		}
+		if err := validateEditableShape(data); err != nil {
+			return a.openTextPreviewLocked(path)
+		}
+		content = string(data)
+		snapshot = true
 	}
 	doc := a.sess.AddFile(path, content)
 	a.sess.AddRecent(path)
@@ -837,6 +898,24 @@ func (a *App) openPathLocked(path string) error {
 	if snapshot {
 		a.recordBackgroundError("session persistence", a.store.SaveSnapshot(doc.ID, content, "open"))
 	}
+	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
+	return nil
+}
+
+func (a *App) openTextPreviewLocked(path string) error {
+	_, expected, err := readPreview(path, nil, 0, false)
+	if err != nil {
+		return err
+	}
+	doc := a.sess.AddFile(path, "")
+	doc.PreviewOnly = true
+	doc.ViewMode = "viewer"
+	doc.SourceState = nil
+	if a.previewSources == nil {
+		a.previewSources = make(map[string]os.FileInfo)
+	}
+	a.previewSources[doc.ID] = expected
+	a.sess.AddRecent(path)
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
 	return nil
 }
@@ -909,7 +988,10 @@ func (a *App) GetHistoryContent(id string, timestamp string) string {
 func (a *App) historyStore(id string) *session.Store {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
-	if a.sess == nil || a.sess.Find(id) == nil {
+	if a.sess == nil {
+		return nil
+	}
+	if doc := a.sess.Find(id); doc == nil || doc.PreviewOnly {
 		return nil
 	}
 	return a.store
@@ -921,6 +1003,9 @@ func (a *App) RestoreVersion(id string, timestamp string) (SessionState, error) 
 	doc := a.sess.Find(id)
 	if doc == nil {
 		return a.sessionStateLocked(), fmt.Errorf("note not found")
+	}
+	if doc.PreviewOnly {
+		return a.sessionStateLocked(), fmt.Errorf("the read-only preview has no editable history")
 	}
 	content, err := a.store.GetSnapshotContent(doc.ID, timestamp)
 	if err != nil {
@@ -1045,6 +1130,7 @@ func (a *App) removeDocument(target *session.Document, removeDraft bool, removeH
 	if target == nil {
 		return
 	}
+	delete(a.previewSources, target.ID)
 	filtered := make([]*session.Document, 0, max(0, len(a.sess.Documents)-1))
 	for _, doc := range a.sess.Documents {
 		if doc.ID != target.ID {
@@ -1156,7 +1242,7 @@ func (a *App) GetFileInfo(id string) FileInfoResult {
 		Kind:     kind,
 		Label:    label,
 		Modified: modified,
-		ReadOnly: isReadOnlyPath(doc.Path),
+		ReadOnly: readOnlyDocument(doc),
 	}
 }
 
@@ -1300,13 +1386,13 @@ func fileKind(path string) string {
 		return "pdf"
 	case "epub", "mobi", "azw", "azw3", "fb2":
 		return "ebook"
-	case "doc", "docx", "odt", "rtf", "pages":
+	case "doc", "docx", "odt", "rtf", "pages", "xls", "xlsx", "ods", "ppt", "pptx", "odp":
 		return "office"
 	case "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "ico":
 		return "image"
 	case "zip", "tar", "gz", "bz2", "xz", "7z", "rar":
 		return "archive"
-	case "py", "js", "ts", "jsx", "tsx", "go", "rs", "rb", "lua", "sh", "bash", "zsh", "fish", "json", "yaml", "yml", "xml", "toml", "ini", "cfg", "conf", "properties", "env", "html", "htm", "css", "scss", "less", "svg", "vue", "svelte", "sql", "c", "cpp", "h", "hpp", "java", "cs", "kt", "swift", "dart", "r", "pl", "php", "ex", "exs", "zig", "nim", "ps1", "bat", "cmd", "gradle", "tf", "hcl", "diff", "patch":
+	case "py", "js", "mjs", "cjs", "ts", "jsx", "tsx", "go", "rs", "rb", "lua", "sh", "bash", "zsh", "fish", "json", "jsonc", "jsonl", "ndjson", "yaml", "yml", "xml", "toml", "ini", "cfg", "conf", "properties", "env", "html", "htm", "css", "scss", "less", "svg", "vue", "svelte", "sql", "c", "cpp", "h", "hpp", "java", "cs", "kt", "swift", "dart", "r", "pl", "php", "ex", "exs", "zig", "nim", "ps1", "bat", "cmd", "gradle", "tf", "hcl", "diff", "patch":
 		return "code"
 	default:
 		return "text"
@@ -1362,17 +1448,4 @@ func isReadOnlyPath(path string) bool {
 	default:
 		return false
 	}
-}
-
-func looksBinary(data []byte) bool {
-	limit := len(data)
-	if limit > 8192 {
-		limit = 8192
-	}
-	for i := 0; i < limit; i++ {
-		if data[i] == 0 {
-			return true
-		}
-	}
-	return false
 }

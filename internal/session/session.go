@@ -36,6 +36,8 @@ func IsDefaultDraftContent(content string) bool {
 
 type Document struct {
 	TaskBoard   bool         `json:"task_board,omitempty"`
+	PreviewOnly bool         `json:"-"`
+	LargeEditor bool         `json:"large_editor,omitempty"`
 	ID          string       `json:"id"`
 	Title       string       `json:"title"`
 	Path        string       `json:"path,omitempty"`
@@ -212,7 +214,25 @@ func (s *Store) save(sess *Session, skipIdentical bool) error {
 	if err := os.MkdirAll(s.root, 0o755); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(sess, "", "  ")
+	persisted := *sess
+	for index, doc := range sess.Documents {
+		if !doc.PreviewOnly {
+			continue
+		}
+		// A preview has no recovery copy. Keep its path in Recents rather than
+		// restoring it as an editable tab in an older version of the app.
+		persisted.Documents = append([]*Document{}, sess.Documents[:index]...)
+		for _, remaining := range sess.Documents[index+1:] {
+			if !remaining.PreviewOnly {
+				persisted.Documents = append(persisted.Documents, remaining)
+			}
+		}
+		if persisted.Find(persisted.ActiveID) == nil {
+			persisted.ActiveID = ""
+		}
+		break
+	}
+	data, err := json.MarshalIndent(&persisted, "", "  ")
 	if err != nil {
 		return err
 	}

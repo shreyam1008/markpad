@@ -14,7 +14,7 @@ import (
 	"markpad/internal/brand"
 )
 
-const Version = "0.15.0"
+const Version = "0.15.1"
 
 // Linker-overridable for isolated QA builds; releases always use the brand contract default.
 var singleInstanceID = brand.SingleInstanceID
