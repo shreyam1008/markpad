@@ -1,0 +1,59 @@
+name: Build v0.15.4 macOS packages on Intel
+
+on:
+  push:
+    branches: [release/macos-recovery-v0.15.4]
+    paths: [.github/workflows/release-macos-recovery.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      CGO_LDFLAGS: "-framework UniformTypeIdentifiers"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v0.15.4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - name: Verify the immutable release source
+        env:
+          RELEASE_TAG: v0.15.4
+        run: |
+          test "$(git rev-parse HEAD)" = d54936b21250fff95d8c582e01c6aebc11ecc1d8
+          python3 packaging/check-release-version.py
+      - name: Build the embedded frontend
+        working-directory: frontend
+        run: bun install --frozen-lockfile && bun run build
+      - name: Test the backend on macOS
+        run: go test -tags production . ./internal/... ./tests
+      - name: Build and verify Apple silicon packages
+        env:
+          CGO_ENABLED: "1"
+          GOARCH: arm64
+        run: |
+          mkdir -p dist/Markpad.app/Contents/MacOS dist/Markpad.app/Contents/Resources
+          cp packaging/macos/Info.plist dist/Markpad.app/Contents/Info.plist
+          cp packaging/macos/markpad.icns dist/Markpad.app/Contents/Resources/markpad.icns
+          go build -tags production -trimpath -ldflags="-s -w" -o dist/Markpad.app/Contents/MacOS/markpad .
+          test "$(lipo -archs dist/Markpad.app/Contents/MacOS/markpad)" = arm64
+          hdiutil create -volname Quillpane -srcfolder dist/Markpad.app -ov -format UDZO dist/Markpad.dmg
+          hdiutil verify dist/Markpad.dmg
+          cd dist
+          zip -r Markpad-macOS.zip Markpad.app
+          unzip -t Markpad-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          if-no-files-found: error
+          path: |
+            dist/Markpad.dmg
+            dist/Markpad-macOS.zip
