@@ -109,8 +109,8 @@ workspace remains the authority for drafts and persistence. Source undo/redo
 uses CodeMirror's change-based history so large files do not retain a complete
 string snapshot for every keystroke; textarea documents keep the bounded app
 history. Language
-modes are loaded on demand from `@codemirror/legacy-modes`, with the richer
-Lezer JavaScript/TypeScript parser loaded only for those files. Unsupported
+modes are loaded on demand from `@codemirror/legacy-modes`, with incremental
+Lezer grammars for JavaScript, TypeScript, and editable `.json`. Unsupported
 extensions remain fully editable plain source rather than losing editor
 behavior.
 
@@ -124,10 +124,17 @@ does not provide editor state or incremental tokenization.
 Reading width is a prose preference, not a universal source-view constraint. Markdown follows the selected reading measure. Code expands across the available pane and keeps any exceptionally long line inside its own horizontal scroller. Plain text uses a wider 110-character measure and wraps unbroken content instead of widening the application canvas.
 
 Static Highlight.js rendering remains capped at 200,000 characters and 2,000
-lines. Grammars initialize on first bounded highlighting, on every platform. Large
-code previews use the same newline-aligned, selectable text blocks as large text
-previews, while retaining code width and text zoom. CodeMirror editing stays incremental and virtualized for larger source
-files. For source documents at or above 256,000 characters, rapid app-history
+lines. Grammars initialize on first bounded highlighting, on every platform.
+Ordinary code views keep selectable newline-aligned blocks. Large-file previews
+use CodeMirror's read-only viewport for bounded buffers, with line numbers and
+JSON fold controls. Files beyond the buffer scroll through disk-backed source
+rows. Both retain code width and text zoom. Source rails use the same compact
+actions and fold and line controls in preview and editor. The find rail keeps
+focus in the query as matches are revealed, applying the quiet grouping and
+focus return studied in [ZenNotes](docs/zennotes-spacing-study-2026-09.md).
+CodeMirror editing stays incremental
+and virtualized for larger source files. For source documents at or above
+256,000 characters, rapid app-history
 snapshots are coalesced so typing cannot retain a full-document copy for every
 keystroke; the desktop boundary separately caps editable text reads.
 Styling work must not weaken escaping, DOM sanitization, or the static rendering

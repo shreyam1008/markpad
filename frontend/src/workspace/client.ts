@@ -1,5 +1,6 @@
-import type { SessionState as BoundSessionState, TextMatch } from "../../bindings/markpad/models";
+import type { SessionState as BoundSessionState } from "../../bindings/markpad/models";
 import { PRODUCT_NAME } from "../brand";
+import { loadTextPreview } from "./text-preview";
 import type {
   DraftFormat,
   FileInfo,
@@ -26,6 +27,11 @@ function sessionState(state: BoundSessionState): SessionState {
   };
 }
 
+function cancellable<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+  const bound: Promise<T> & { cancelOn?(signal: AbortSignal): Promise<T> } = request;
+  return bound.cancelOn?.(signal) ?? request;
+}
+
 export const client = {
   checkForUpdates: () => api().CheckForUpdates(),
   downloadAndOpenUpdate: () => api().DownloadAndOpenUpdate(),
@@ -33,14 +39,23 @@ export const client = {
     api().CheckExternalChange(id),
   session: (): Promise<SessionState> => api().GetSession().then(sessionState),
   content: (id: string): Promise<string> => api().GetNoteContent(id),
-  textPage: (id: string, index: number, indent: boolean, refresh: boolean) =>
-    api().ReadTextPage(id, index, indent, refresh),
-  findInText: (id: string, query: string, start: number, signal: AbortSignal) => {
-    const request: Promise<TextMatch | null> & {
-      cancelOn?(signal: AbortSignal): Promise<TextMatch | null>;
-    } = api().FindTextPreview(id, query, start);
-    return request.cancelOn?.(signal) ?? request;
-  },
+  textPreview: loadTextPreview,
+  indexText: (id: string, revision: number, signal: AbortSignal) =>
+    cancellable(api().IndexTextPreview(id, revision), signal),
+  textRows: (id: string, revision: number, first: number, count: number, signal: AbortSignal) =>
+    cancellable(api().ReadTextRows(id, revision, first, count), signal),
+  findInText: (
+    id: string,
+    revision: number,
+    query: string,
+    start: number,
+    backward: boolean,
+    signal: AbortSignal,
+  ) => cancellable(api().FindTextPreview(id, revision, query, start, backward), signal),
+  locateTextLine: (id: string, revision: number, line: number, signal: AbortSignal) =>
+    cancellable(api().LocateTextPreviewLine(id, revision, line), signal),
+  copyOriginalText: (id: string, revision: number, signal: AbortSignal) =>
+    cancellable(api().CopyOriginalTextPreview(id, revision), signal),
   editTextPreview: (id: string): Promise<SessionState> =>
     api().EditTextPreview(id).then(sessionState),
   activate: (id: string): Promise<void> => api().SetActive(id),

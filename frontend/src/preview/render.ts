@@ -239,26 +239,6 @@ function highlightSource(content: string, language: string): string {
   return escapeHTML(content);
 }
 
-export function highlightTextPage(content: string, path: string): string {
-  let value: string;
-  const extension = fileExtension(path);
-  if (exceedsHighlightLimit(content)) {
-    value = escapeHTML(content);
-  } else if (extension === "log") {
-    value = escapeHTML(content).replace(
-      /\b(?:TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\b/g,
-      '<span class="hljs-keyword">$&</span>',
-    );
-  } else if (extension === "csv" || extension === "tsv") {
-    const separator = extension === "csv" ? /,/g : /\t/g;
-    value = escapeHTML(content).replace(separator, '<span class="hljs-punctuation">$&</span>');
-  } else {
-    value = highlightSource(content, languageForPath(path));
-  }
-  // Keep CRLF and CR in DOM text as well as in the raw-page clipboard action.
-  return value.replaceAll("\r", "&#13;");
-}
-
 export function escapeHTML(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
     const entities: Record<string, string> = {

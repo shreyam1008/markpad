@@ -10,6 +10,24 @@ Quillpane uses Go, Wails and the OS WebView. Go embeds only the generated produc
 
 See [task planning and calendar](docs/tasks-release-design-2026-09.md) for earlier sizes, and the [badge/shared-renderer follow-up](docs/performance-followup-2026-09.md) for large-code measurements.
 
+## Quillpane 0.15.2, 2026-12-09
+
+The stripped local Linux amd64 build is **19,100,800 B**. The Linux/Windows
+entry is 1,400,375 B of JavaScript and 169,515 B of CSS; the deferred diagram
+script is 5,606,737 B. The previous continuous candidate's entry was
+1,391,802 B of JavaScript and 166,671 B of CSS.
+[Measurements](docs/performance-large-files-2026-12.md#reducing-copies-in-0152)
+compare open latency and process-tree PSS against the paged release and the
+first continuous candidate.
+
+Editable `.json` uses CodeMirror's JSON language package (10,751 B unpacked,
+plus the small `@lezer/json` grammar). The legacy tokenizer highlights JSON
+but cannot supply incremental object and array ranges. Reusing the JavaScript
+grammar would accept JavaScript syntax and change JSON highlighting, and
+rescanning the whole document on each edit would defeat incremental editing.
+The parser is bundled offline and enabled only for editable `.json`; the
+read-only preview keeps its bounded Go fold scan and lightweight highlighting.
+
 ## Quillpane 0.15.1, 2026-12-08
 
 Published executable sizes: Linux amd64 **19,022,952 B**, Windows amd64
@@ -59,9 +77,10 @@ optimized Wails 2 build on the ordinary note. See [the earlier measurements](doc
 for the long-text and highlighting tradeoffs.
 
 Keep per-document costs bounded: ordinary text opens as a whole up to 2 MiB.
-Larger text and unusually long lines use disk-backed pages of about 16 KiB.
-The opt-in large-file editor is capped at 8 MiB, 64 KiB per line, and 150,000
-lines. The image boundary is 50 MiB, the viewer syntax-highlight cutoff is
+Larger text previews keep a virtualized buffer up to 16 MiB, 64 KiB per line,
+and 150,000 lines. Beyond that, scrolling reads bounded windows from disk.
+The opt-in large-file editor is capped at 8 MiB and the same line limits.
+The image boundary is 50 MiB, the static viewer syntax-highlight cutoff is
 200,000 characters or 2,000 lines, and saved history keeps up to 50 snapshots
 per document. The textarea history keeps at most 80 states/1,000,000 characters
 (retaining the minimum large undo states). Pre-save verification hashes at most
@@ -69,7 +88,7 @@ per document. The textarea history keeps at most 80 states/1,000,000 characters
 data is handed to the OS. Atomic persistence, recoverable drafts and
 external-modification protection must not be weakened to save RAM.
 See the [large-file measurements](docs/performance-large-files-2026-12.md)
-for the paged preview and editor.
+for the preview and editor.
 
 ## Dependency and verification rules
 

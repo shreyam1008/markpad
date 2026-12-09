@@ -58,23 +58,23 @@ export interface SessionState {
 }
 
 export interface TextMatch {
-    "page": TextPage;
     "offset": number;
-    "from": number;
-    "to": number;
+    "end": number;
+    "row": number;
+    "line": number;
 }
 
-export interface TextPage {
-    "content": string;
-    "display"?: string;
-    "indentNotice"?: string;
-    "canIndent": boolean;
-    "index": number;
-    "pageCount": number;
-    "start": number;
+export interface TextRow {
+    "text": string;
+    "offset": number;
     "end": number;
-    "size": number;
-    "editLimit": number;
+    "line": number;
+    "continuation"?: boolean;
+}
+
+export interface TextRows {
+    "first": number;
+    "rows": TextRow[] | null;
 }
 
 export interface UpdateInfo {

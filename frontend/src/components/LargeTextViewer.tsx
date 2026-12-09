@@ -1,0 +1,420 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+
+import type { TextMatch } from "../../bindings/markpad/models";
+import { writeClipboard } from "../preview/clipboard";
+import { client } from "../workspace/client";
+import { formatBytes } from "../workspace/documents";
+import type { TextFold, TextPreviewData } from "../workspace/text-preview";
+import type { NoteInfo, SessionState } from "../workspace/types";
+import {
+  BufferedTextViewer,
+  type BufferedPosition,
+  type BufferedTextHandle,
+} from "./BufferedTextViewer";
+import { DiskTextViewer, type DiskPosition, type DiskTextHandle } from "./DiskTextViewer";
+import { FindBar } from "./FindBar";
+import { Code2, Copy, ExternalLink, Pencil, RefreshCw } from "./icons";
+import { FoldControls, LineJump } from "./SourceNavigation";
+
+type Layout = "auto" | "source" | "indent";
+type Operation = "open" | "find" | "edit" | "copy" | "jump";
+const noFolds: readonly TextFold[] = [];
+
+export interface TextPreviewMemory {
+  layout: Layout;
+  revision: number;
+  buffers: Partial<Record<"source" | "indent", BufferedPosition>>;
+  disk?: DiskPosition;
+}
+
+interface Props {
+  note: NoteInfo;
+  memory: RefObject<Map<string, TextPreviewMemory>>;
+  textSize: number;
+  findOpen: boolean;
+  onCloseFind(): void;
+  onDocument(session: SessionState, status: string): Promise<void>;
+  onStats(stats: string): void;
+  onStatus(status: string): void;
+}
+
+export function LargeTextViewer({
+  note,
+  memory,
+  textSize,
+  findOpen,
+  onCloseFind,
+  onDocument,
+  onStats,
+  onStatus,
+}: Props) {
+  const { id, path } = note;
+  const [opened, setOpened] = useState<{ preview: TextPreviewData; saved: TextPreviewMemory }>();
+  const { preview, saved } = opened ?? {};
+  const [busy, setBusy] = useState<Operation>();
+  const [error, setError] = useState("");
+  const [windowError, setWindowError] = useState("");
+  const [rowCount, setRowCount] = useState<number>();
+  const [match, setMatch] = useState<TextMatch>();
+  const [query, setQuery] = useState("");
+  const [findInfo, setFindInfo] = useState("");
+  const request = useRef<{ active: AbortController; operation: Operation }>(undefined);
+  const buffer = useRef<BufferedTextHandle>(null);
+  const disk = useRef<DiskTextHandle>(null);
+  const lastMatch = useRef<{ offset: number; end: number }>(undefined);
+  const buffered = preview?.document != null;
+  const folds = preview?.folds ?? noFolds;
+  const layout = preview?.indented ? "indent" : "source";
+  const revision = preview?.revision;
+  const editLimitNotice =
+    preview && preview.size > preview.editLimit
+      ? `Editing is available up to ${preview.editLimit / 1024 ** 2} MiB.`
+      : "";
+  const notice = [preview?.notice, editLimitNotice].filter(Boolean).join(" ");
+
+  const start = useCallback((operation: Operation) => {
+    request.current?.active.abort();
+    const active = new AbortController();
+    request.current = { active, operation };
+    setBusy(operation);
+    setError("");
+    return active;
+  }, []);
+
+  const finish = useCallback((active: AbortController) => {
+    if (request.current?.active !== active) return;
+    request.current = undefined;
+    setBusy(undefined);
+  }, []);
+
+  const read = useCallback(
+    async (mode: Layout, refresh = false) => {
+      const active = start("open");
+      try {
+        const result = await client.textPreview(id, mode, refresh, active.signal);
+        if (active.signal.aborted) return;
+        const prior = memory.current.get(id);
+        const saved: TextPreviewMemory = {
+          layout: mode === "indent" && !result.indented ? "source" : mode,
+          revision: result.revision,
+          buffers: prior?.revision === result.revision ? prior.buffers : {},
+          disk: prior?.revision === result.revision ? prior.disk : undefined,
+        };
+        memory.current.set(id, saved);
+        setOpened({ preview: result, saved });
+        setWindowError("");
+        setRowCount(undefined);
+        setMatch(undefined);
+        setFindInfo("");
+        lastMatch.current = undefined;
+      } catch (error) {
+        if (!active.signal.aborted) setError(String(error));
+      } finally {
+        finish(active);
+      }
+    },
+    [finish, id, memory, start],
+  );
+
+  useEffect(() => {
+    const lifecycle = new AbortController();
+    queueMicrotask(() => {
+      if (!lifecycle.signal.aborted) void read(memory.current.get(id)?.layout ?? "auto");
+    });
+    return () => {
+      lifecycle.abort();
+      request.current?.active.abort();
+      request.current = undefined;
+    };
+  }, [id, memory, path, read]);
+
+  useEffect(() => {
+    if (!preview?.firstRows) return;
+    const request = new AbortController();
+    void client.indexText(id, preview.revision, request.signal).then(
+      (count) => {
+        if (!request.signal.aborted) setRowCount(count);
+      },
+      (error: unknown) => {
+        if (!request.signal.aborted) setWindowError(String(error));
+      },
+    );
+    return () => request.abort();
+  }, [id, preview]);
+
+  useEffect(() => {
+    onStats(`${formatBytes(preview?.size ?? note.size)} · UTF-8 · Read-only`);
+  }, [note.size, onStats, preview?.size]);
+
+  useEffect(() => {
+    const pending = request.current;
+    if (findOpen || pending?.operation !== "find") return;
+    pending.active.abort();
+    finish(pending.active);
+    setFindInfo("");
+  }, [findOpen, finish]);
+
+  const rememberBuffer = useCallback(
+    (position: BufferedPosition) => {
+      const entry = memory.current.get(id);
+      if (entry && entry.revision === revision) {
+        memory.current.set(id, { ...entry, buffers: { ...entry.buffers, [layout]: position } });
+      }
+    },
+    [id, layout, memory, revision],
+  );
+  const rememberDisk = useCallback(
+    (position: DiskPosition) => {
+      const entry = memory.current.get(id);
+      if (entry && entry.revision === revision)
+        memory.current.set(id, { ...entry, disk: position });
+    },
+    [id, memory, revision],
+  );
+
+  function cancelFind() {
+    if (request.current?.operation !== "find") return;
+    const { active } = request.current;
+    active.abort();
+    finish(active);
+  }
+
+  function closeFind() {
+    if (request.current?.operation === "find") setFindInfo("");
+    cancelFind();
+    onCloseFind();
+    (buffer.current ?? disk.current)?.focus();
+  }
+
+  async function find(value: string, backward: boolean, refineFrom?: number) {
+    if (!preview || !value || (busy && busy !== "find")) return;
+    setError("");
+    const startAt = refineFrom ?? (backward ? lastMatch.current?.offset : lastMatch.current?.end);
+    if (buffer.current) {
+      const result = buffer.current.find(value, startAt, backward);
+      lastMatch.current = result;
+      setFindInfo(result ? `Line ${result.line.toLocaleString()}` : "No matches");
+      return;
+    }
+    if (rowCount === undefined) return;
+    const active = start("find");
+    setFindInfo("Searching…");
+    try {
+      const hit = await client.findInText(
+        id,
+        preview.revision,
+        value,
+        startAt ?? disk.current?.visibleOffset() ?? 0,
+        backward,
+        active.signal,
+      );
+      if (active.signal.aborted) return;
+      setMatch(hit ?? undefined);
+      lastMatch.current = hit ?? undefined;
+      setFindInfo(hit ? `Line ${hit.line.toLocaleString()}` : "No matches");
+    } catch (error) {
+      if (!active.signal.aborted) {
+        setError(String(error));
+        setFindInfo("");
+      }
+    } finally {
+      finish(active);
+    }
+  }
+
+  async function jump(line: number) {
+    if (!preview || busy) return;
+    if (buffer.current) {
+      buffer.current.goToLine(line);
+      return;
+    }
+    if (rowCount === undefined) return;
+    const active = start("jump");
+    try {
+      const row = await client.locateTextLine(id, preview.revision, line, active.signal);
+      if (!active.signal.aborted) disk.current?.goToRow(row);
+    } catch (error) {
+      if (!active.signal.aborted) setError(String(error));
+    } finally {
+      finish(active);
+    }
+  }
+
+  async function edit() {
+    if (busy) return;
+    const active = start("edit");
+    onStatus("Loading file for editing…");
+    try {
+      const session = await client.editTextPreview(id);
+      if (!active.signal.aborted) await onDocument(session, "Large file loaded for editing");
+    } catch (error) {
+      if (!active.signal.aborted) {
+        setError(String(error));
+        onStatus("Editing unavailable");
+      }
+    } finally {
+      finish(active);
+    }
+  }
+
+  async function copy() {
+    if (!preview || busy) return;
+    const active = start("copy");
+    try {
+      if (buffered) {
+        await client.copyOriginalText(id, preview.revision, active.signal);
+      } else {
+        const text = disk.current?.visibleText();
+        if (text == null) throw new Error("Wait for the visible lines to load before copying.");
+        await writeClipboard(text);
+      }
+      if (!active.signal.aborted)
+        onStatus(buffered ? "Copied original file text" : "Copied visible source");
+    } catch (error) {
+      if (!active.signal.aborted) setError(String(error));
+    } finally {
+      finish(active);
+    }
+  }
+
+  return (
+    <div className="large-text-viewer">
+      <div className="source-rail">
+        <span className="source-rail-label">Read-only</span>
+        <div className="source-navigation">
+          {preview && preview.size <= preview.editLimit && (
+            <button
+              type="button"
+              className="document-action document-action-primary"
+              title="Edit file"
+              aria-label="Edit file"
+              aria-busy={busy === "edit"}
+              disabled={!!busy}
+              onClick={() => void edit()}
+            >
+              <Pencil />
+              <span className="source-button-label">Edit file</span>
+            </button>
+          )}
+          {preview?.canIndent && (
+            <button
+              type="button"
+              className="document-action"
+              title="Indent JSON (preview only)"
+              aria-label="Indent JSON"
+              aria-pressed={preview.indented}
+              disabled={!!busy}
+              onClick={() => void read(preview.indented ? "source" : "indent")}
+            >
+              <Code2 />
+              <span className="source-button-label">Indent</span>
+            </button>
+          )}
+        </div>
+        {folds.length > 0 && (
+          <FoldControls
+            onCollapse={() => buffer.current?.collapseSections()}
+            onExpand={() => buffer.current?.expandAll()}
+          />
+        )}
+        <div className="source-navigation source-file-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            title={buffered ? "Copy original" : "Copy viewport"}
+            aria-label={buffered ? "Copy original" : "Copy viewport"}
+            disabled={!preview || !!busy}
+            onClick={() => void copy()}
+          >
+            <Copy />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Refresh preview"
+            aria-label="Refresh preview"
+            disabled={!!busy}
+            onClick={() => void read(saved?.layout ?? "auto", true)}
+          >
+            <RefreshCw />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Open externally"
+            aria-label="Open externally"
+            onClick={() => void client.openExternal(path).catch((error) => setError(String(error)))}
+          >
+            <ExternalLink />
+          </button>
+        </div>
+        <span className="source-rail-space" />
+        <LineJump
+          onJump={(line) => void jump(line)}
+          disabled={!!busy || (!buffered && rowCount === undefined)}
+        />
+      </div>
+      {findOpen && (
+        <FindBar
+          query={query}
+          status={findInfo}
+          caseSensitive
+          searching={busy === "find"}
+          disabled={(!!busy && busy !== "find") || (!buffered && rowCount === undefined)}
+          onChange={(value) => {
+            cancelFind();
+            setQuery(value);
+            const refineFrom = lastMatch.current?.offset;
+            lastMatch.current = undefined;
+            setMatch(undefined);
+            setFindInfo("");
+            if (buffered) void find(value, false, refineFrom);
+          }}
+          onFind={(backward) => void find(query, backward)}
+          onClose={closeFind}
+        />
+      )}
+      {(error || windowError) && (
+        <p className="large-text-error" role="alert">
+          {error || windowError}
+        </p>
+      )}
+      {notice && <p className="large-text-notice">{notice}</p>}
+      <div id="viewer-container" className="large-text-display preview-pane">
+        {preview?.document && (
+          <BufferedTextViewer
+            key={`${revision}-${layout}`}
+            ref={buffer}
+            content={preview.document}
+            folds={folds}
+            path={path}
+            textSize={textSize}
+            position={saved?.buffers[layout]}
+            onLeave={rememberBuffer}
+          />
+        )}
+        {preview?.firstRows && (
+          <DiskTextViewer
+            key={`${revision}-disk`}
+            ref={disk}
+            id={id}
+            revision={preview.revision}
+            size={preview.size}
+            firstRows={preview.firstRows}
+            rowCount={rowCount}
+            match={match}
+            textSize={textSize}
+            position={saved?.disk}
+            error={windowError}
+            onLeave={rememberDisk}
+            onError={setWindowError}
+          />
+        )}
+        {!preview && !error && <output className="large-text-loading">Opening file…</output>}
+        {preview?.firstRows && rowCount === undefined && !windowError && (
+          <output className="large-text-indexing">Indexing lines…</output>
+        )}
+      </div>
+    </div>
+  );
+}

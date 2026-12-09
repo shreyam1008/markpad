@@ -236,9 +236,9 @@ jobs:
           body: |
             ## What's new in ${{ github.ref_name }}
 
-            - Open large text files quickly, page through them, and search the entire file.
-            - Indent JSON in the preview without changing the original.
-            - Edit supported UTF-8 files up to 8 MiB. Quillpane explains when a file can't be opened or edited.
+            - Scroll continuously through large text files, jump to a line, and find the next or previous match.
+            - Fold nested JSON in previews and in the editor. Indenting a preview leaves the original file untouched.
+            - Buffered previews avoid an extra copy of the file. Editing remains opt-in for supported UTF-8 files up to 8 MiB.
 
             ## Install
 

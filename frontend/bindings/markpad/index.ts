@@ -14,7 +14,8 @@ export type {
     SaveResult,
     SessionState,
     TextMatch,
-    TextPage,
+    TextRow,
+    TextRows,
     UpdateInfo,
     UpdateProgress
 } from "./models.js";

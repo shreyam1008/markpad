@@ -1,8 +1,8 @@
 # Quillpane feature roadmap
 
-Updated for v0.15.1 on 2026-12-08. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
+Updated for v0.15.2 on 2026-12-09. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
 
-## Desktop baseline — v0.15.1
+## Desktop baseline — v0.15.2
 
 Quillpane (formerly Markpad) is a local Markdown notepad for individual files:
 
@@ -11,7 +11,7 @@ Quillpane (formerly Markpad) is a local Markdown notepad for individual files:
 - Editor, Split, Preview/Code View, incremental CodeMirror source editing, image preview, and operating-system PDF handoff.
 - Modern GFM, safe lazy Mermaid diagrams, and relative Markdown images resolved beside saved notes through a bounded native reader.
 - `Ctrl+P` fuzzy navigation, current-file search, synchronized Split scrolling, and a detailed Help tour.
-- Searchable previews for large text files, optional JSON indentation, and editing for supported files up to 8 MiB. See [the large-file measurements](performance-large-files-2026-12.md).
+- Continuous large-file previews with line jumps and whole-file search, JSON folds in the preview and editor, and editing for supported files up to 8 MiB. See [the large-file measurements](performance-large-files-2026-12.md).
 - A strict semantic design system, custom Wails chrome, system/light/dark modes, five color themes, and one live keyboard catalog.
 - External-change protection, confirmed disk deletion, and ordinary Save As for recovery drafts.
 - Wails 3 with the existing system webview, preferences and plain-file storage.

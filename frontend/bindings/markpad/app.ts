@@ -33,6 +33,14 @@ export function CloseNote(id: string): $CancellablePromise<$models.SessionState>
     return $Call.ByID(3830591675, id);
 }
 
+/**
+ * CopyOriginalTextPreview sends original bytes to the native clipboard without
+ * transferring a second copy of the buffer to the webview.
+ */
+export function CopyOriginalTextPreview(id: string, revision: number): $CancellablePromise<void> {
+    return $Call.ByID(4164242088, id, revision);
+}
+
 export function DeleteFile(path: string): $CancellablePromise<$models.SessionState> {
     return $Call.ByID(2962294020, path);
 }
@@ -68,11 +76,11 @@ export function EditTextPreview(id: string): $CancellablePromise<$models.Session
 }
 
 /**
- * FindTextPreview searches bytes from start and wraps once. It holds no session
- * lock while scanning; cancelling the Wails call stops between disk reads.
+ * FindTextPreview searches a disk-backed preview and wraps once. Search offsets
+ * are source bytes, so a hit can cross read blocks and visual row boundaries.
  */
-export function FindTextPreview(id: string, query: string, start: number): $CancellablePromise<$models.TextMatch | null> {
-    return $Call.ByID(302052355, id, query, start);
+export function FindTextPreview(id: string, revision: number, query: string, start: number, backward: boolean): $CancellablePromise<$models.TextMatch | null> {
+    return $Call.ByID(302052355, id, revision, query, start, backward);
 }
 
 export function GetActiveContent(): $CancellablePromise<string> {
@@ -101,6 +109,22 @@ export function GetSession(): $CancellablePromise<$models.SessionState> {
 
 export function GetStoragePath(): $CancellablePromise<string> {
     return $Call.ByID(1821141043);
+}
+
+/**
+ * IndexTextPreview runs separately from the initial visible rows. Only sparse
+ * line offsets are kept in memory; windows come from the original file.
+ */
+export function IndexTextPreview(id: string, revision: number): $CancellablePromise<number> {
+    return $Call.ByID(1225123632, id, revision);
+}
+
+/**
+ * LocateTextPreviewLine finds the first visual row of a source line. A
+ * checkpoint can start in a continuation, so seek from before the line.
+ */
+export function LocateTextPreviewLine(id: string, revision: number, line: number): $CancellablePromise<number> {
+    return $Call.ByID(3205193942, id, revision, line);
 }
 
 export function MarkDirty(id: string): $CancellablePromise<void> {
@@ -162,11 +186,8 @@ export function ReadMarkdownAsset(markdownPath: string, source: string): $Cancel
     return $Call.ByID(3193480956, markdownPath, source);
 }
 
-/**
- * ReadTextPage serves a bounded window of an open read-only text preview.
- */
-export function ReadTextPage(id: string, index: number, indent: boolean, refresh: boolean): $CancellablePromise<$models.TextPage> {
-    return $Call.ByID(2284818621, id, index, indent, refresh);
+export function ReadTextRows(id: string, revision: number, first: number, count: number): $CancellablePromise<$models.TextRows> {
+    return $Call.ByID(406108059, id, revision, first, count);
 }
 
 /**

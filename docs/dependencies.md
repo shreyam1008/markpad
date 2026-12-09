@@ -12,6 +12,7 @@ the frozen installation in CI and release builds.
 |---|---|---|---|
 | `@codemirror/commands` | 6.11.2 | Browser | MIT |
 | `@codemirror/lang-javascript` | 6.2.5 | Browser | MIT |
+| `@codemirror/lang-json` | 6.0.2 | Browser | MIT |
 | `@codemirror/language` | 6.13.1 | Browser | MIT |
 | `@codemirror/legacy-modes` | 6.5.5 | Browser | MIT |
 | `@codemirror/state` | 6.7.6 | Browser | MIT |
@@ -40,6 +41,9 @@ React provides the UI; Marked and DOMPurify parse and sanitize Markdown. Mermaid
 supplies offline diagrams. CodeMirror is the incremental code editor, while
 Highlight.js is the bounded static renderer. Lucide imports remain static.
 TanStack Hotkeys handles shortcut lifecycles, and Driver.js supplies the offline tour.
+The bundled CodeMirror JSON language adds incremental syntax ranges for editable
+objects and arrays. It supplies structure the legacy highlighter cannot provide
+and is used only in the `.json` editor. See the [bundle budget](../BUNDLE_BUDGET.md).
 
 [Bun 1.4.5](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5) bundles
 browser code and Tailwind CSS. TypeScript, Oxlint and Oxfmt run at build time.

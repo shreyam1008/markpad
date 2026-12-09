@@ -3,88 +3,193 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"markpad/internal/session"
 )
 
 const (
-	textPageBytes        = 16 << 10
-	lineLookback         = 1024
 	maxEditableLineBytes = 64 << 10
 	maxEditableLines     = 150_000
 	maxTextQueryBytes    = 1024
+	maxPreviewBuffer     = 16 << 20
 )
 
-type TextPage struct {
-	Content      string `json:"content"`
-	Display      string `json:"display,omitempty"`
-	IndentNotice string `json:"indentNotice,omitempty"`
-	CanIndent    bool   `json:"canIndent"`
-	Index        int64  `json:"index"`
-	PageCount    int64  `json:"pageCount"`
-	Start        int64  `json:"start"`
-	End          int64  `json:"end"`
-	Size         int64  `json:"size"`
-	EditLimit    int64  `json:"editLimit"`
+type textPreviewSource struct {
+	info     os.FileInfo
+	revision int
+	index    atomic.Pointer[textRowIndex]
+}
+
+type TextPreview struct {
+	Buffered  bool       `json:"buffered"`
+	FirstRows *TextRows  `json:"firstRows"`
+	Folds     []TextFold `json:"folds"`
+	CanIndent bool       `json:"canIndent"`
+	Indented  bool       `json:"indented"`
+	Notice    string     `json:"notice,omitempty"`
+	Revision  int        `json:"revision"`
+	Size      int64      `json:"size"`
+	EditLimit int64      `json:"editLimit"`
 }
 
 type TextMatch struct {
-	Page   TextPage `json:"page"`
-	Offset int64    `json:"offset"`
-	From   int      `json:"from"`
-	To     int      `json:"to"`
+	Offset int64 `json:"offset"`
+	End    int64 `json:"end"`
+	Row    int64 `json:"row"`
+	Line   int64 `json:"line"`
 }
 
-// ReadTextPage serves a bounded window of an open read-only text preview.
-func (a *App) ReadTextPage(id string, index int64, indent, refresh bool) (TextPage, error) {
-	path, expected, err := a.textSource(id)
+func (a *App) prepareTextPreview(ctx context.Context, id, layout string, refresh bool) (TextPreview, []byte, error) {
+	if layout != "auto" && layout != "source" && layout != "indent" {
+		return TextPreview{}, nil, fmt.Errorf("unknown text preview layout")
+	}
+	path, source, err := a.textSource(id)
 	if err != nil {
-		return TextPage{}, err
+		return TextPreview{}, nil, err
 	}
-	var baseline os.FileInfo
-	if !refresh {
-		baseline = expected
+	expected := source.info
+	if refresh {
+		expected = nil
 	}
-	page, info, err := readPreview(path, baseline, index, indent)
+	file, info, err := openTextSource(path, expected)
 	if err != nil {
-		return TextPage{}, err
+		return TextPreview{}, nil, err
 	}
-	if err := a.rememberTextPage(id, path, expected, info, page.Index); err != nil {
-		return TextPage{}, err
+	defer file.Close()
+
+	preview := TextPreview{Revision: source.revision, Size: info.Size(), EditLimit: maxEditableFileSize}
+	isJSON := strings.EqualFold(filepath.Ext(path), ".json")
+	var body []byte
+	if preview.Size <= maxPreviewBuffer {
+		data, err := readPreviewBuffer(file, preview.Size)
+		if err != nil {
+			return TextPreview{}, nil, err
+		}
+		data = normalizePreviewLines(data)
+		if isJSON {
+			data = prepareJSONPreview(data, layout, &preview)
+		}
+		if validateEditableShape(data) == nil {
+			preview.Buffered = true
+			body = data
+		}
 	}
-	return page, nil
+	if !preview.Buffered {
+		rows, err := readTextRows(file, preview.Size, nil, 0, initialTextRows)
+		if err != nil {
+			return TextPreview{}, nil, err
+		}
+		preview.FirstRows = &rows
+		if isJSON && preview.Notice == "" && !preview.CanIndent {
+			preview.Notice = "JSON folding and indentation are unavailable for this file size or line length."
+		}
+	}
+	var replacement *textPreviewSource
+	if refresh {
+		preview.Revision++
+		replacement = &textPreviewSource{info: info, revision: preview.Revision}
+	}
+	if err := a.completeTextRead(ctx, id, source, file, info, replacement); err != nil {
+		return TextPreview{}, nil, err
+	}
+	return preview, body, nil
 }
 
-func (a *App) rememberTextPage(id, path string, expected, current os.FileInfo, index int64) error {
+const textPreviewAssetPath = "/__quillpane/text-preview"
+
+// Use Wails' local asset transport for the large body. Only the metadata is
+// JSON; the following UTF-8 bytes can be decoded straight into lines.
+func (a *App) textPreviewMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != textPreviewAssetPath {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// The custom request header requires a same-origin fetch. This
+		// handler neither permits CORS nor accepts paths from the caller.
+		if r.Method != http.MethodGet || r.Header.Get("X-Quillpane-Preview") != "1" {
+			http.NotFound(w, r)
+			return
+		}
+		query := r.URL.Query()
+		preview, data, err := a.prepareTextPreview(r.Context(), query.Get("id"), query.Get("layout"), query.Get("refresh") == "1")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeTextPreview(w, preview, data)
+	})
+}
+
+func writeTextPreview(w http.ResponseWriter, preview TextPreview, data []byte) {
+	header, err := json.Marshal(preview)
+	if err != nil {
+		http.Error(w, "could not prepare text preview", http.StatusInternalServerError)
+		return
+	}
+	header = append(header, '\n')
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(len(header)+len(data)))
+	if _, err := w.Write(header); err == nil && len(data) > 0 {
+		_, _ = w.Write(data)
+	}
+}
+
+func (a *App) completeTextRead(ctx context.Context, id string, source *textPreviewSource, file *os.File, info os.FileInfo, replacement *textPreviewSource) error {
+	if err := confirmTextSource(file.Name(), info); err != nil {
+		return err
+	}
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
-	doc := a.sess.Find(id)
-	if doc == nil || !doc.PreviewOnly || doc.Path != path || !sameTextSource(expected, a.previewSources[id]) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if a.previewSources[id] != source {
 		return errTextChanged
 	}
-	a.previewSources[id] = current
-	doc.ViewTop = int(index)
+	if replacement != nil {
+		a.previewSources[id] = replacement
+	}
 	return nil
 }
 
-func (a *App) textSource(id string) (string, os.FileInfo, error) {
+func (a *App) textSource(id string) (string, *textPreviewSource, error) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
 	if a.sess == nil {
 		return "", nil, fmt.Errorf("session storage is unavailable")
 	}
 	doc := a.sess.Find(id)
-	if doc == nil || !doc.PreviewOnly {
+	source := a.previewSources[id]
+	if doc == nil || !doc.PreviewOnly || source == nil {
 		return "", nil, fmt.Errorf("large-file preview is no longer open")
 	}
-	return doc.Path, a.previewSources[id], nil
+	return doc.Path, source, nil
+}
+
+func (a *App) openPreviewRevision(id string, revision int) (*os.File, *textPreviewSource, error) {
+	path, source, err := a.textSource(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if source.revision != revision {
+		return nil, nil, errTextChanged
+	}
+	file, _, err := openTextSource(path, source.info)
+	return file, source, err
 }
 
 var errTextChanged = errors.New("file changed on disk; refresh the preview")
@@ -132,172 +237,139 @@ func confirmTextSource(path string, opened os.FileInfo) error {
 	return nil
 }
 
-func readPreview(path string, expected os.FileInfo, index int64, indent bool) (TextPage, os.FileInfo, error) {
-	file, info, err := openTextSource(path, expected)
+func readPreviewBuffer(file io.ReaderAt, size int64) ([]byte, error) {
+	if size > maxPreviewBuffer {
+		return nil, fmt.Errorf("file exceeds the %d MiB preview buffer", maxPreviewBuffer>>20)
+	}
+	data := make([]byte, size)
+	if _, err := io.ReadFull(io.NewSectionReader(file, 0, size), data); err != nil {
+		return nil, fmt.Errorf("read text preview: %w", err)
+	}
+	if !isUTF8Text(data) {
+		return nil, fmt.Errorf("file is not UTF-8 text; open the file externally")
+	}
+	return data, nil
+}
+
+func normalizePreviewLines(data []byte) []byte {
+	first := bytes.IndexByte(data, '\r')
+	if first < 0 {
+		return data
+	}
+	// This is an owned preview buffer. Compact it in place; clipboard and
+	// editing read the original file separately.
+	normalized := data[:first]
+	for i := first; i < len(data); i++ {
+		char := data[i]
+		if char == '\r' {
+			char = '\n'
+			if i+1 < len(data) && data[i+1] == '\n' {
+				i++
+			}
+		}
+		normalized = append(normalized, char)
+	}
+	return normalized
+}
+
+// CopyOriginalTextPreview sends original bytes to the native clipboard without
+// transferring a second copy of the buffer to the webview.
+func (a *App) CopyOriginalTextPreview(ctx context.Context, id string, revision int) error {
+	file, source, err := a.openPreviewRevision(id, revision)
 	if err != nil {
-		return TextPage{}, nil, err
+		return err
 	}
 	defer file.Close()
-	page, err := readTextPage(file, info.Size(), index)
+	data, err := readPreviewBuffer(file, source.info.Size())
 	if err != nil {
-		return TextPage{}, nil, err
+		return err
 	}
-	page.CanIndent = canIndentJSON(path, page.Size)
-	if indent && page.CanIndent {
-		page.Display, err = indentJSONPage(file, page.Start, page.Content)
-		if errors.Is(err, errIndentBudget) {
-			page.IndentNotice = err.Error()
-		} else if err != nil {
-			return TextPage{}, nil, err
-		}
+	if err := a.completeTextRead(ctx, id, source, file, source.info, nil); err != nil {
+		return err
 	}
-	if err := confirmTextSource(path, info); err != nil {
-		return TextPage{}, nil, err
+	if a.desktop == nil || !a.desktop.Clipboard.SetText(string(data)) {
+		return fmt.Errorf("could not copy original text to the clipboard")
 	}
-	return page, info, nil
+	return nil
 }
 
-func readTextPage(file io.ReaderAt, size, index int64) (TextPage, error) {
-	count := int64(1)
-	if size > 0 {
-		count = (size-1)/textPageBytes + 1
-	}
-	index = min(max(index, 0), count-1)
-	start := index * textPageBytes
-	end := start + min(int64(textPageBytes), size-start)
-	base := max(0, start-lineLookback)
-	// Include the byte at the ending cut to detect a split UTF-8 rune or CRLF.
-	through := end
-	if end < size {
-		through++
-	}
-	window := make([]byte, through-base)
-	if _, err := file.ReadAt(window, base); err != nil && len(window) != 0 {
-		return TextPage{}, fmt.Errorf("read preview page: %w", err)
-	}
-	first := textPageBoundary(window, int(start-base))
-	last := len(window)
-	if end < size {
-		last = textPageBoundary(window, int(end-base))
-	}
-	content := window[first:last]
-	if !isUTF8Text(content) {
-		return TextPage{}, fmt.Errorf("this section is not UTF-8 text; open the file externally")
-	}
-	return TextPage{
-		Content:   string(content),
-		Index:     index,
-		PageCount: count,
-		Start:     base + int64(first),
-		End:       base + int64(last),
-		Size:      size,
-		EditLimit: maxEditableFileSize,
-	}, nil
-}
-
-// The two pages on either side of a cut use the same lookback window.
-func textPageBoundary(data []byte, cut int) int {
-	if cut == 0 {
-		return 0
-	}
-	start := max(0, cut-lineLookback)
-	if newline := bytes.LastIndexByte(data[start:cut], '\n'); newline >= 0 {
-		return start + newline + 1
-	}
-	if data[cut] == '\n' && data[cut-1] == '\r' {
-		return cut - 1
-	}
-	for cut > start && !utf8.RuneStart(data[cut]) {
-		cut--
-	}
-	return cut
-}
-
-func canIndentJSON(path string, size int64) bool {
-	return strings.EqualFold(filepath.Ext(path), ".json") && size <= maxIndentJSONBytes
-}
-
-// FindTextPreview searches bytes from start and wraps once. It holds no session
-// lock while scanning; cancelling the Wails call stops between disk reads.
-func (a *App) FindTextPreview(ctx context.Context, id, query string, start int64) (*TextMatch, error) {
+// FindTextPreview searches a disk-backed preview and wraps once. Search offsets
+// are source bytes, so a hit can cross read blocks and visual row boundaries.
+func (a *App) FindTextPreview(ctx context.Context, id string, revision int, query string, start int64, backward bool) (*TextMatch, error) {
 	if query == "" || len(query) > maxTextQueryBytes || !utf8.ValidString(query) {
 		return nil, fmt.Errorf("enter a search term up to %d UTF-8 bytes", maxTextQueryBytes)
 	}
-	path, expected, err := a.textSource(id)
-	if err != nil {
-		return nil, err
-	}
-	file, info, err := openTextSource(path, expected)
+	file, source, err := a.openPreviewRevision(id, revision)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 
-	size := info.Size()
+	index := source.index.Load()
+	if index == nil {
+		return nil, fmt.Errorf("the preview is still indexing lines")
+	}
+	size := source.info.Size()
 	start = min(max(start, 0), size)
-	offset, err := findTextOffset(ctx, file, []byte(query), start, size, size)
-	if err == nil && offset < 0 && start > 0 {
-		offset, err = findTextOffset(ctx, file, []byte(query), 0, start, size)
+	first, last := start, size
+	wrapFirst, wrapLast := int64(0), start
+	if backward {
+		first, last, wrapFirst, wrapLast = wrapFirst, wrapLast, first, last
+	}
+	offset, err := findTextOffset(ctx, file, []byte(query), first, last, size, backward)
+	if err == nil && offset < 0 {
+		offset, err = findTextOffset(ctx, file, []byte(query), wrapFirst, wrapLast, size, backward)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if offset < 0 {
-		return nil, confirmTextSource(path, info)
+	var match *TextMatch
+	if offset >= 0 {
+		position, err := index.rowAtOffset(ctx, file, size, offset)
+		if err != nil {
+			return nil, err
+		}
+		match = &TextMatch{Offset: offset, End: offset + int64(len(query)), Row: position.row, Line: position.line}
 	}
-
-	index := offset / textPageBytes
-	page, err := readTextPage(file, size, index)
-	if err == nil && offset >= page.End {
-		page, err = readTextPage(file, size, index+1)
-	}
-	if err != nil {
+	if err := a.completeTextRead(ctx, id, source, file, source.info, nil); err != nil {
 		return nil, err
 	}
-	if err := confirmTextSource(path, info); err != nil {
-		return nil, err
-	}
-	if err := a.rememberTextPage(id, path, expected, info, page.Index); err != nil {
-		return nil, err
-	}
-	page.CanIndent = canIndentJSON(path, size)
-	from := utf16Length(page.Content[:offset-page.Start])
-	through := min(offset+int64(len(query)), page.End)
-	to := from + utf16Length(page.Content[offset-page.Start:through-page.Start])
-	return &TextMatch{Page: page, Offset: offset, From: from, To: to}, nil
+	return match, nil
 }
 
-func findTextOffset(ctx context.Context, file io.ReaderAt, query []byte, start, stop, size int64) (int64, error) {
+func findTextOffset(ctx context.Context, file io.ReaderAt, query []byte, start, stop, size int64, backward bool) (int64, error) {
+	if start >= stop {
+		return -1, ctx.Err()
+	}
 	const blockSize = 256 << 10
 	window := make([]byte, blockSize+len(query)-1)
-	for offset := start; offset < stop; {
+	find := bytes.Index
+	if backward {
+		find = bytes.LastIndex
+	}
+	for start < stop {
 		if err := ctx.Err(); err != nil {
 			return -1, err
 		}
-		length := min(int64(blockSize), stop-offset)
+		length := min(int64(blockSize), stop-start)
+		offset := start
+		if backward {
+			offset = stop - length
+			stop = offset
+		} else {
+			start += length
+		}
 		// Include trailing bytes so matches can cross both scan blocks and
 		// the cursor used when wrapping to the start of the file.
 		data := window[:min(length+int64(len(query)-1), size-offset)]
 		if _, err := file.ReadAt(data, offset); err != nil {
 			return -1, fmt.Errorf("search file: %w", err)
 		}
-		if index := bytes.Index(data, query); index >= 0 && int64(index) < length {
+		if index := find(data, query); index >= 0 {
 			return offset + int64(index), nil
 		}
-		offset += length
 	}
 	return -1, nil
-}
-
-func utf16Length(text string) int {
-	length := 0
-	for _, character := range text {
-		length++
-		if character > 0xffff {
-			length++
-		}
-	}
-	return length
 }
 
 // EditTextPreview promotes the active preview after reading the complete source
@@ -315,7 +387,11 @@ func (a *App) EditTextPreview(id string) (SessionState, error) {
 	if doc.LargeEditor {
 		return a.sessionStateLocked(), nil
 	}
-	expected := a.previewSources[id]
+	source := a.previewSources[id]
+	if source == nil {
+		return a.sessionStateLocked(), errTextChanged
+	}
+	expected := source.info
 	if err := confirmTextSource(doc.Path, expected); err != nil {
 		return a.sessionStateLocked(), err
 	}

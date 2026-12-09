@@ -7,23 +7,35 @@ This document defines the behavior Quillpane should preserve while it is cleaned
 Quillpane opens local Markdown, plain-text, source-code, image, and PDF files. Text content can be edited and saved. Images are displayed locally. PDFs are represented by a read-only handoff card and open in the operating system's default PDF application. Images and PDFs do not expose editor, split, formatting, undo, revert, or save actions.
 
 UTF-8 text above 2 MiB, or with unusually long lines or a very high line count,
-opens in a read-only preview. The preview reads about 16 KiB at a time from disk.
-Use **Previous page**, **Next page**, or the page field to navigate the entire
-file. **Find in file** searches the whole file for case-sensitive literal text.
-**Refresh preview** adopts changes made on disk. Failed opens show an error in
-the app or a native dialog for launch and second-instance requests.
+opens in a continuous, read-only preview. Use the scrollbar, keyboard, **Go to
+line**, or **Find in file** (case-sensitive literal search with Enter and
+Shift+Enter to move between matches). **Refresh preview** adopts changes
+made on disk. Failed opens show an error in the app or a native dialog for
+launch and second-instance requests.
 
-Large Markdown files open as highlighted source. Code and data highlighting
-uses the visible page as its context. **Indent JSON** is a display option for
-`.json` files up to 16 MiB. **Copy original page** copies the unchanged source
-even with indentation enabled. Read-only previews stay in Recents rather than
-creating recovery drafts or history entries.
+For preview buffers up to 16 MiB, with at most 150,000 lines and 64 KiB per
+line, Quillpane shows line numbers and syntax highlighting for
+supported languages. JSON objects and arrays with multiple lines can be
+folded from the gutter; **Collapse sections** shows the top-level entries,
+and finding a match opens the folds that hide it. Compact JSON gets a
+display-only indentation pass when it fits the same bounds. **Indent JSON**
+switches between layouts; **Copy original** copies the unchanged file.
+
+Files beyond the preview buffer's bounds use a disk-backed source view with
+the same continuous scrolling and whole-file find. Exceptionally long lines
+continue on additional rows. **Copy viewport** copies the original text of
+the visible rows. Read-only previews stay in Recents and do not create
+recovery drafts or history entries.
 
 **Edit file** loads the full source into a virtualized editor when the file is
 at most 8 MiB, has UTF-8 text with LF line endings, and stays within 64 KiB per
 line and 150,000 lines. Saving a large edit is capped at 8 MiB, with recovery and
 the usual external-change checks. Files that exceed those limits stay readable
-in the preview; the app explains why editing isn't available.
+in the preview; the app explains why editing isn't available. In editable
+`.json`, use the gutter and **Collapse sections** / **Expand all** controls
+to fold multiline objects and arrays. Search and line jumps unfold the
+sections that hide their targets. Folds are view state; saving uses the
+complete source, including the folded text.
 
 New unsaved notes are stored as drafts. Markdown is the default; the New menu can also create text, JSON, and YAML drafts. Normal application exit preserves dirty drafts. Choosing **Don't Save** while closing explicitly discards the dirty content.
 
@@ -31,7 +43,7 @@ Opening another file never writes the current draft to its source path. Pending 
 
 ## Views
 
-Ordinary Markdown supports Editor, Split, and Preview. Other ordinary editable text-based formats, including plain text, JSON, YAML, config, and source files, support Editor and Viewer/Code View without Split. Images, PDFs, and other binary formats expose only their dedicated read-only view. Large files use the paged preview or the large-file editor. Controls for unsupported views are not shown.
+Ordinary Markdown supports Editor, Split, and Preview. Other ordinary editable text-based formats, including plain text, JSON, YAML, config, and source files, support Editor and Viewer/Code View without Split. Images, PDFs, and other binary formats expose only their dedicated read-only view. Large files use the continuous preview or the large-file editor. Controls for unsupported views are not shown.
 
 Saved files open in Viewer by default. The selected view mode is remembered by canonical file path across switching, application restarts, and close/reopen. New drafts open in Editor so they are immediately writable. Unsupported or stale stored modes fall back to Viewer.
 
