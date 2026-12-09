@@ -29,7 +29,8 @@ for ARCH in amd64; do
   pushd "$APT_ROOT" >/dev/null
   dpkg-scanpackages --arch "$ARCH" "$POOL_REL" > "$BIN_REL/Packages"
   popd >/dev/null
-  gzip -9fk "$BIN_DIR/Packages"
+  # Republishing the same package must keep the compressed index hash stable.
+  gzip -9fnk "$BIN_DIR/Packages"
 done
 
 pushd "$DISTS_DIR" >/dev/null
