@@ -20,6 +20,10 @@ script is 5,606,737 B. The previous continuous candidate's entry was
 compare open latency and process-tree PSS against the paged release and the
 first continuous candidate.
 
+Published executable sizes: Linux amd64 **19,100,744 B**, Windows amd64
+**19,525,120 B**, and macOS arm64 **17,849,650 B**. The AppImage is
+7,201,984 B, Windows Setup is 7,168,446 B, and the macOS DMG is 7,469,948 B.
+
 Editable `.json` uses CodeMirror's JSON language package (10,751 B unpacked,
 plus the small `@lezer/json` grammar). The legacy tokenizer highlights JSON
 but cannot supply incremental object and array ranges. Reusing the JavaScript
