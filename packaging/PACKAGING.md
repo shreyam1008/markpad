@@ -72,19 +72,16 @@ offline dependencies to the release only after that work is reconciled.
 
 ## WinGet
 
-The `0.14.2` manifest directory uses the published installer and verified SHA256.
-Local `winget validate` passes. Existing [PR #430348](https://github.com/microsoft/winget-pkgs/pull/430348)
-was updated instead of creating a duplicate. `ShreyamAdhikari.Markpad` remains the
-compatibility ID and Quillpane the display name. Upstream review is pending;
-this is not yet a default-source availability claim. Historical local manifests
-remain unchanged.
+`ShreyamAdhikari.Markpad` remains the package ID and Quillpane the display name.
+The upstream submission uses the published installer and verified SHA-256.
+See the [publication checklist](PUBLICATION-TODO.md) for the current merged
+and submitted versions. The local manifest is a historical reference.
 
 ## Scoop
 
-The local template and personal bucket serve `0.14.2` using the verified release
-installer SHA256. The bucket autoupdate test now reads Quillpane's manifest version
-instead of forcing an obsolete version. This is a personal-bucket channel, not
-the default Scoop bucket.
+The [personal bucket](https://github.com/shreyam1008/scoop-bucket) serves the
+manifest with the verified release installer SHA-256. The bucket validates
+install, version, uninstall, and autoupdate for the submitted manifest.
 
 ```powershell
 scoop bucket add shreyam https://github.com/shreyam1008/scoop-bucket

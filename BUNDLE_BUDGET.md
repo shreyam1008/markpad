@@ -18,6 +18,10 @@ the local 0.15.2 build. The entry is **1,468,214 B** of JavaScript
 is still 5,606,737 B. The new syntax grammars are embedded in the same
 offline entry. See [startup, tab switching, disk indexing, and memory measurements](docs/performance-source-editor-2026-12.md#release-verification-runs).
 
+Published executable sizes: Linux amd64 **19,170,408 B**, Windows amd64
+**19,600,384 B**, and macOS arm64 **17,915,714 B**. The AppImage is
+7,230,656 B, Windows Setup is 7,199,244 B, and the macOS DMG is 7,502,284 B.
+
 ## Quillpane 0.15.2, 2026-12-09
 
 The stripped local Linux amd64 build is **19,100,800 B**. The Linux/Windows
