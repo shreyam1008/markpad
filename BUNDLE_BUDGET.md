@@ -10,6 +10,25 @@ Quillpane uses Go, Wails and the OS WebView. Go embeds only the generated produc
 
 See [task planning and calendar](docs/tasks-release-design-2026-09.md) for earlier sizes, and the [badge/shared-renderer follow-up](docs/performance-followup-2026-09.md) for large-code measurements.
 
+## Quillpane 0.15.4, 2026-12-09
+
+The stripped local Linux amd64 build is **19,178,656 B** (+4,096 B).
+The entry is **1,471,695 B** of JavaScript and **170,993 B** of CSS.
+The deferred diagram script remains 5,606,737 B. The numbered text and JSON
+views reuse the existing CodeMirror bundle.
+
+Published executable sizes: Linux amd64 **19,178,600 B**, Windows amd64
+**19,603,456 B**, and macOS arm64 **17,932,226 B**. The AppImage is
+7,230,656 B, Windows Setup is 7,200,597 B, and the macOS DMG is 7,504,666 B.
+
+In three paired Linux/WebKitGTK runs, the 5.06 MiB JSON preview reached first
+content in **935 → 938 ms** and used **188.7 → 188.5 MiB** of settled process-tree
+PSS. Warm switches between two 3 MiB buffers took **40.5 → 40.0 ms**. A 24-key
+editing burst in an 8 MiB fixture took **912 → 916 ms**, and the 128 MiB log
+reached first content in **857 → 849 ms**. One ordinary Markdown fixture took
+**953 → 980 ms** to first content. These results compare v0.15.3 to the
+v0.15.4 feature build on the same fixtures.
+
 ## Quillpane 0.15.3, 2026-12-09
 
 The stripped local Linux amd64 build is **19,174,560 B**, up 73,760 B from
