@@ -1921,6 +1921,10 @@ textarea {
   min-width: max-content;
 }
 
+#editor.code-editor-host .cm-content.cm-lineWrapping {
+  min-width: 0;
+}
+
 #editor.code-editor-host .cm-line,
 #editor.code-editor-host .cm-lineNumbers .cm-gutterElement {
   font-variant-ligatures: none;
@@ -1980,6 +1984,10 @@ textarea {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.source-document-tools {
+  overflow-x: auto;
 }
 
 .source-navigation {

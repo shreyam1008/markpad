@@ -78,7 +78,7 @@ The release binary embeds the compiled frontend and runs it in the system webvie
 - **PDF handoff** — PDFs open in the operating system's default viewer without bundling a PDF engine
 - **Image preview** — Inline image display for PNG, JPG, GIF, WebP, BMP, etc.
 - **Relative Markdown images** — Saved notes resolve local image paths beside the `.md` file through a bounded native reader
-- **File verticals** — Markdown gets Editor/Split/Preview, code gets Edit/Code View, plain text opens in Editor, PDFs use the OS viewer, images show inline, others get info cards
+- **Document modes** — Markdown has Editor, Split, Preview, and Source. Plain text and code have Editor and Viewer. PDFs use the OS viewer, images show inline, and other binary files get info cards
 - **Real code editing** — CodeMirror provides incremental language-aware editing, line numbers, bracket matching, and bounded undo history
 - **Responsive source viewers** — Markdown and plain text wrap safely; long code lines stay inside their own local scroll region
 - **Large files** — Scroll, search, and jump to lines in large UTF-8 files. Use a wider scrollbar, page and file-end buttons, and text zoom that keeps your place. Fold common source formats offline. JSON preview indentation leaves the source intact. Edit supported files up to 8 MiB
@@ -120,8 +120,8 @@ Quillpane stays lightweight by treating file families differently:
 | Family | Behavior |
 |--------|----------|
 | Markdown | Editor, Split, Preview, read-only Source, formatting toolbar |
-| Code/config | Fast plain editor plus syntax-highlighted Code View |
-| Text/logs | Direct editor, simple stats |
+| Code/config | Editor and read-only Viewer with offline highlighting for supported formats |
+| Text/logs | Numbered Editor and read-only Viewer with line jumps and text zoom |
 | PDF | Read-only handoff to the operating system PDF viewer |
 | Image | Inline preview with Open Externally button |
 | Ebook/office/archive | Read-only info card with Open Externally |
@@ -143,7 +143,7 @@ content in **926 ms**, down from **1,011 ms** in the first continuous prototype.
 Settled process-tree memory (PSS) went from **205.4 to 193.9 MiB**. One
 **128 MiB log** reached first content in **832 ms** using disk windows.
 
-**New in v0.15.3.** Eligible buffered previews and source editors
+**Since v0.15.3.** Eligible buffered previews and source editors
 highlight and fold JSON, JSONC, Markdown, YAML, TOML, JavaScript, and TypeScript
 offline. CodeMirror parses incrementally; strict JSON previews keep the
 validated Go fold ranges. Ordinary Markdown also gains a read-only **Source**
@@ -193,6 +193,7 @@ JavaScript grammar on a full parse of the fixture: 46.51 ms versus 102.96 ms.
 
 | Version | Name | Highlights |
 |---------|------|------------|
+| 0.15.4 | Text and JSON views | Numbered Editor and read-only Viewer, independent reading positions, undoable JSON formatting, and display-only indentation |
 | 0.15.3 | Faster source reading | Wider scrollbars, page and file-end buttons, anchored zoom, offline folds for seven formats, and faster warm preview switches |
 | 0.15.2 | Continuous large-file viewing | Continuous scrolling, line jumps, bidirectional find, and nested JSON folds in preview and editor |
 | 0.15.1 | Large files open faster | Searchable previews for large text, display-only JSON indentation, and optional editing up to 8 MiB |

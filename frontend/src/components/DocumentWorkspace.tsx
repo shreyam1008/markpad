@@ -29,7 +29,9 @@ import {
   typeLabel,
 } from "../workspace/documents";
 import { DraftSync, ReadPositionSync } from "../workspace/draft-sync";
+import { indentJSON, JSON_FORMAT_LIMIT } from "../workspace/json-format";
 import { smartQuote } from "../workspace/smart-quotes";
+import { sourceScrollTarget, type SourceScroll } from "../workspace/source-editor";
 import { isTaskDocument } from "../workspace/tasks";
 import type {
   NoteInfo,
@@ -38,14 +40,12 @@ import type {
   SessionState,
   ViewMode,
 } from "../workspace/types";
-import { CodeEditor, type EditorHandle } from "./CodeEditor";
+import { CodeEditor, hasCodeLanguage, type EditorHandle, type EditorSnapshot } from "./CodeEditor";
 import { ExternalChangeBanner } from "./ExternalChangeBanner";
 import { FindBar } from "./FindBar";
-import { Copy } from "./icons";
 import { SaveConflictDialog } from "./SaveConflictDialog";
-import { LineJump, SourceReadingControls } from "./SourceNavigation";
+import { SourceReadingControls } from "./SourceNavigation";
 import { TaskDocument } from "./TaskDocument";
-import { TextViewer } from "./TextViewer";
 
 const DRAFT_DELAY = 350;
 const PREVIEW_DELAY = 120;
@@ -149,10 +149,6 @@ function Viewer({
   textSize: number;
 }) {
   const type = fileType(note?.path, note?.kind);
-  const plainCode = useMemo(
-    () => type === "code" && exceedsHighlightLimit(content),
-    [content, type],
-  );
   const [image, setImage] = useState("");
   const [imageError, setImageError] = useState("");
   const rendered = useRef<HTMLDivElement>(null);
@@ -162,9 +158,9 @@ function Viewer({
   const localAssetRejectedSize = useRef(new Map<string, number>());
   const html = useMemo(() => {
     if (type === "md") return renderMarkdown(content);
-    if (type === "code" && !plainCode) return renderCode(content, note?.path ?? "");
+    if (type === "code") return renderCode(content, note?.path || note?.title || "");
     return "";
-  }, [content, note?.path, type, plainCode]);
+  }, [content, note?.path, note?.title, type]);
   // React compares this prop by identity. Replacing it on a shortcut-hint render
   // rewrites innerHTML and destroys the selection as soon as Ctrl/Cmd is pressed.
   const renderedHTML = useMemo(() => ({ __html: html }), [html]);
@@ -283,7 +279,7 @@ function Viewer({
 
   useEffect(() => {
     const target = rendered.current;
-    if (!target || (type !== "md" && type !== "code")) return;
+    if (!target || type !== "md") return;
     const openLink = (event: MouseEvent) => {
       if (!(event.target instanceof Element)) return;
       const anchor = event.target.closest<HTMLAnchorElement>("a[href]");
@@ -323,7 +319,7 @@ function Viewer({
       });
   });
 
-  if (type === "md" || (type === "code" && !plainCode)) {
+  if (type === "md" || type === "code") {
     return (
       <div
         ref={rendered}
@@ -333,18 +329,6 @@ function Viewer({
         style={{ "--markpad-text-size": `${textSize}px` } as React.CSSProperties}
         dangerouslySetInnerHTML={renderedHTML}
       />
-    );
-  }
-  if (type === "text" || plainCode) {
-    return (
-      <div
-        id="viewer"
-        role="document"
-        className={`markdown-body viewer-document viewer-${plainCode ? "code" : "text"} bg-editor rounded-lg p-6 min-h-full select-text`}
-        style={{ "--markpad-text-size": `${textSize}px` } as React.CSSProperties}
-      >
-        <TextViewer content={content} />
-      </div>
     );
   }
   if (type === "image") {
@@ -424,18 +408,20 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     },
     ref,
   ) {
-    // Promoted files have no rendered preview pane. Keep the editor's immutable
-    // line tree and serialize it only for a draft write, save, or explicit read.
+    // Share the immutable line tree between large-file editing and reading.
+    // Serialize only for a draft write, save, or explicit read.
     const [source, setSource] = useState<EditorSource>(() =>
       note?.largeEditor ? Text.of(initialContent.split("\n")) : initialContent,
     );
     const content = typeof source === "string" ? source : "";
     const deferredContent = useDeferredValue(content);
     const [previewContent, setPreviewContent] = useState(content);
+    const [indentedJSON, setIndentedJSON] = useState<{ source: EditorSource; text: string }>();
     const [findQuery, setFindQuery] = useState("");
     const [findInfo, setFindInfo] = useState("");
     const [split, setSplit] = useState(50);
     const [syncScroll, setSyncScroll] = useState(true);
+    const splitSide = useRef<"editor" | "viewer">("editor");
     const expectedScroll = useRef<Partial<Record<"editor" | "viewer", number>>>({});
     const [saveConflict, setSaveConflict] = useState<SaveConflictInfo>();
     const [saveConflictBusy, setSaveConflictBusy] = useState<"" | "copy" | "reload" | "overwrite">(
@@ -448,17 +434,14 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     const [externalChangeError, setExternalChangeError] = useState("");
     const externalChangeKey = useRef("");
     const editor = useRef<EditorHandle | null>(null);
+    const editorSnapshot = useRef<EditorSnapshot>(undefined);
     const sourceReader = useRef<EditorHandle | null>(null);
     const viewer = useRef<HTMLDivElement>(null);
     const previewRestore = useRef<{ top: number; cancel(): void }>(undefined);
     const area = useRef<HTMLDivElement>(null);
     const committed = useRef(source);
     const committedDirty = useRef(note?.dirty ?? false);
-    const initialDocument = useRef({
-      dirty: note?.dirty ?? false,
-      cursor: note?.cursor ?? 0,
-      scrollTop: note?.scrollTop ?? 0,
-    });
+    const initialDirty = useRef(note?.dirty ?? false);
     const readingPosition = useRef({
       editor: note?.scrollTop ?? 0,
       viewer: note?.viewTop ?? 0,
@@ -506,8 +489,14 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     const historyIndex = useRef(0);
     const resizing = useRef(false);
     const type = fileType(note?.path, note?.kind);
-    const useCodeEditor = type === "code" || note?.largeEditor === true;
+    const textViewer = type === "code" || type === "text";
+    const useCodeEditor = !!note && (textViewer || note.largeEditor === true);
+    const showEditor = viewMode === "markdown" || viewMode === "split";
+    const largeMode = note?.largeEditor ? (viewMode === "viewer" ? "viewer" : "editor") : null;
     const extension = fileExtension(note?.path || note?.title);
+    const jsonIndented = extension === "json" && indentedJSON?.source === source;
+    const readerValue = jsonIndented ? indentedJSON.text : source;
+    const getInitialPosition = useCallback(() => readingPosition.current, []);
     const smartQuotesEnabled =
       smartQuotes &&
       ((type === "md" && extension !== "mdx") ||
@@ -521,12 +510,16 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       const previous = readingPosition.current;
       const position = {
         editor: editor.current?.scrollTopForRestore ?? editor.current?.scrollTop ?? previous.editor,
-        viewer: previewRestore.current?.top ?? viewer.current?.scrollTop ?? previous.viewer,
+        viewer:
+          (textViewer ? sourceReader.current?.scrollTopForRestore : undefined) ??
+          previewRestore.current?.top ??
+          viewer.current?.scrollTop ??
+          previous.viewer,
         cursor: editor.current?.selectionStart ?? previous.cursor,
       };
       readingPosition.current = position;
       return position;
-    }, []);
+    }, [textViewer]);
 
     useEffect(() => {
       mounted.current = true;
@@ -590,24 +583,26 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     }, [onHistoryAvailability]);
 
     useEffect(() => {
-      const initial = initialDocument.current;
-      onDirty(initial.dirty);
-      updateHistoryButtons();
-      const frame = requestAnimationFrame(() => {
-        if (editor.current) {
-          editor.current.scrollTop = initial.scrollTop;
-          const cursor = Math.min(initial.cursor, initialContent.length);
-          editor.current.setSelectionRange(cursor, cursor);
-        }
-      });
-      return () => cancelAnimationFrame(frame);
-    }, [initialContent.length, onDirty, updateHistoryButtons]);
+      onDirty(initialDirty.current);
+      if (!useCodeEditor) updateHistoryButtons();
+    }, [onDirty, updateHistoryButtons, useCodeEditor]);
+
+    useLayoutEffect(() => {
+      const input = editor.current;
+      if (!showEditor || !(input instanceof HTMLTextAreaElement)) return;
+      const { cursor, editor: top } = readingPosition.current;
+      input.setSelectionRange(cursor, cursor);
+      input.scrollTop = top;
+    }, [showEditor, useCodeEditor]);
 
     const noteId = note?.id;
     useEffect(() => {
-      if (sourceReader.current && noteId) {
-        sourceReader.current.restoreScrollTop?.(sourceScrollPositions?.get(noteId) ?? 0);
-      }
+      if (sourceReader.current)
+        sourceReader.current.restoreScrollTop?.(
+          textViewer
+            ? readingPosition.current.viewer
+            : (sourceScrollPositions?.get(noteId ?? "") ?? 0),
+        );
       const pane = viewer.current;
       if (!pane) return;
       const top = readingPosition.current.viewer;
@@ -634,16 +629,16 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       pane.addEventListener("pointerdown", cancel, options);
       pane.addEventListener("keydown", cancel, options);
       return cancel;
-    }, [noteId, sourceScrollPositions, viewMode]);
+    }, [noteId, sourceScrollPositions, textViewer, viewMode]);
 
     const saveSourcePosition = useCallback(() => {
       const top = sourceReader.current?.scrollTopForRestore;
-      if (noteId && top !== undefined) sourceScrollPositions?.set(noteId, top);
-    }, [noteId, sourceScrollPositions]);
+      if (!textViewer && noteId && top !== undefined) sourceScrollPositions?.set(noteId, top);
+    }, [noteId, sourceScrollPositions, textViewer]);
 
     useEffect(() => {
-      if (note?.largeEditor) {
-        onStats(`${formatBytes(note.size)} on disk · UTF-8 · Large file editor`);
+      if (largeMode && note) {
+        onStats(`${formatBytes(note.size)} on disk · UTF-8 · Large file ${largeMode}`);
         onOutline([]);
         return;
       }
@@ -654,14 +649,14 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           : `${stats.label} · ${stats.lines} ln · ${stats.words} w · ${stats.characters} ch · ~${stats.readMinutes} min · UTF-8`,
       );
       onOutline(type === "md" ? outlineFromMarkdown(deferredContent) : []);
-    }, [deferredContent, note, onOutline, onStats, readOnly, type]);
+    }, [deferredContent, largeMode, note, onOutline, onStats, readOnly, type]);
 
     useEffect(() => {
-      if (note?.largeEditor) return;
+      if (type !== "md" || note?.largeEditor) return;
       clearTimeout(previewTimer.current);
       previewTimer.current = setTimeout(() => setPreviewContent(content), PREVIEW_DELAY);
       return () => clearTimeout(previewTimer.current);
-    }, [content, note?.largeEditor]);
+    }, [content, note?.largeEditor, type]);
 
     useEffect(() => {
       const copy = (event: ClipboardEvent | KeyboardEvent) => {
@@ -719,10 +714,12 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         savePosition();
         const source = side === "editor" ? editor.current : viewer.current;
         const target = side === "editor" ? viewer.current : editor.current;
-        if (!source || !target || viewMode !== "split" || !syncScroll) return;
+        if (!source || !target || viewMode !== "split") return;
         const expected = expectedScroll.current[side];
         delete expectedScroll.current[side];
         if (expected !== undefined && Math.abs(source.scrollTop - expected) < 2) return;
+        splitSide.current = side;
+        if (!syncScroll) return;
         const next = pairedScrollTop(source, target);
         if (Math.abs(target.scrollTop - next) < 1) return;
         if (side === "editor") previewRestore.current?.cancel();
@@ -835,6 +832,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
 
     const stepHistory = useCallback(
       (direction: number) => {
+        if (viewMode === "source") return;
         if (useCodeEditor) {
           if (direction < 0) editor.current?.undo?.();
           else editor.current?.redo?.();
@@ -857,7 +855,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         });
         updateHistoryButtons();
       },
-      [onDirty, scheduleDraft, updateHistoryButtons, useCodeEditor],
+      [onDirty, scheduleDraft, updateHistoryButtons, useCodeEditor, viewMode],
     );
 
     const format = useCallback(
@@ -867,8 +865,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         const start = input.selectionStart;
         const end = input.selectionEnd;
         const current = sourceRef.current;
-        const selection =
-          typeof current === "string" ? current.slice(start, end) : current.sliceString(start, end);
+        const selection = input.readSelection?.() ?? current.toString().slice(start, end);
         let inserted = "";
         let cursor = 0;
         const wrap = (before: string, fallback: string, after: string) => {
@@ -936,11 +933,16 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           default:
             return;
         }
-        const value =
-          typeof current === "string"
-            ? current.slice(0, start) + inserted + current.slice(end)
-            : current.replace(start, end, Text.of(inserted.split("\n")));
-        changeContent(value, start + cursor, start + cursor);
+        if (input.replaceSelection) {
+          input.replaceSelection(inserted, cursor);
+          return;
+        }
+        const text = current.toString();
+        changeContent(
+          text.slice(0, start) + inserted + text.slice(end),
+          start + cursor,
+          start + cursor,
+        );
         requestAnimationFrame(() => {
           if (!editor.current) return;
           editor.current.setSelectionRange(start + cursor, start + cursor);
@@ -950,34 +952,38 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       [changeContent],
     );
 
-    const findNext = useCallback((query: string, backward = false, refine = false) => {
-      const input = sourceReader.current ?? editor.current;
-      if (!input || !query) {
-        setFindInfo("");
-        return { index: 0, count: 0 };
-      }
-      const from = backward || refine ? input.selectionStart : input.selectionEnd;
-      const text = sourceRef.current.toString();
-      // CodeMirror positions are based on single LF separators.
-      const match = findText(
-        sourceReader.current ? text.replace(/\r\n?/g, "\n") : text,
-        query,
-        from,
-        backward,
-      );
-      if (!match.count) {
-        setFindInfo("No matches");
-        return { index: 0, count: 0 };
-      }
-      input.setSelectionRange(match.position, match.position + query.length);
-      if (input instanceof HTMLTextAreaElement) {
-        revealWrappedTextareaPosition(input, match.position);
-      } else {
-        input.revealSelection?.();
-      }
-      setFindInfo(`${match.index + 1} of ${match.count}`);
-      return { index: match.index, count: match.count };
-    }, []);
+    const findNext = useCallback(
+      (query: string, backward = false, refine = false) => {
+        const input = sourceReader.current ?? editor.current;
+        if (!input || !query) {
+          setFindInfo("");
+          return { index: 0, count: 0 };
+        }
+        const from = backward || refine ? input.selectionStart : input.selectionEnd;
+        const value = sourceReader.current ? readerValue : sourceRef.current;
+        // CodeMirror positions are based on single LF separators.
+        const text =
+          input instanceof HTMLTextAreaElement
+            ? input.value
+            : typeof value === "string"
+              ? value.replace(/\r\n?/g, "\n")
+              : value.toString();
+        const match = findText(text, query, from, backward);
+        if (!match.count) {
+          setFindInfo("No matches");
+          return { index: 0, count: 0 };
+        }
+        input.setSelectionRange(match.position, match.position + query.length);
+        if (input instanceof HTMLTextAreaElement) {
+          revealWrappedTextareaPosition(input, match.position);
+        } else {
+          input.revealSelection?.();
+        }
+        setFindInfo(`${match.index + 1} of ${match.count}`);
+        return { index: match.index, count: match.count };
+      },
+      [readerValue],
+    );
 
     const acceptSavedSession = useCallback(
       (session: SessionState, savedContent: EditorSource, status = "Saved") => {
@@ -1201,9 +1207,57 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       ],
     );
 
-    const showEditor = viewMode === "markdown" || viewMode === "split";
-    const showViewer = viewMode === "viewer" || viewMode === "split";
-    const showSource = viewMode === "source" && type === "md" && !note?.largeEditor;
+    const editorPath = note?.path || note?.title || "";
+    // Keep existing highlighting for legacy languages without a local
+    // CodeMirror mode. Only the old bounded static viewer needs this path.
+    const staticCode =
+      type === "code" &&
+      viewMode === "viewer" &&
+      !note?.largeEditor &&
+      !hasCodeLanguage(editorPath) &&
+      !exceedsHighlightLimit(content);
+    const showSource =
+      (textViewer && viewMode === "viewer" && !staticCode) ||
+      (viewMode === "source" && type === "md" && !note?.largeEditor);
+    const showViewer = (viewMode === "viewer" || viewMode === "split") && !showSource;
+    const jsonAction =
+      extension === "json"
+        ? {
+            indented: showSource ? jsonIndented : undefined,
+            disabled: source.length > JSON_FORMAT_LIMIT,
+            run() {
+              if (showSource && jsonIndented) {
+                setIndentedJSON(undefined);
+                return;
+              }
+              try {
+                const original = sourceRef.current;
+                const raw = original.toString();
+                const text = indentJSON(raw);
+                if (showSource) setIndentedJSON({ source: original, text });
+                else if (text !== raw) editor.current?.replaceContent?.(text);
+              } catch (error) {
+                onStatus(error instanceof Error ? error.message : "Could not indent JSON.");
+              }
+            },
+          }
+        : undefined;
+
+    function scrollActivePane(action: SourceScroll) {
+      const useEditor = showEditor && (viewMode !== "split" || splitSide.current === "editor");
+      const pane = sourceReader.current ?? (useEditor ? editor.current : viewer.current);
+      if (!pane) return;
+      if ("scrollSource" in pane && pane.scrollSource) pane.scrollSource(action);
+      else {
+        if (pane === viewer.current) previewRestore.current?.cancel();
+        pane.scrollTop = sourceScrollTarget(
+          action,
+          pane.scrollTop,
+          pane.clientHeight,
+          pane.scrollHeight,
+        );
+      }
+    }
 
     return (
       <>
@@ -1244,6 +1298,11 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
             id="content-area"
             role="presentation"
             className="workspace-panes flex-1 flex overflow-hidden"
+            onFocusCapture={(event) => {
+              if (viewMode !== "split") return;
+              const pane = event.target.closest("#editor-container, #viewer-container");
+              if (pane) splitSide.current = pane.id === "editor-container" ? "editor" : "viewer";
+            }}
             onMouseMove={(event) => {
               if (!resizing.current || !area.current) return;
               const rect = area.current.getBoundingClientRect();
@@ -1265,11 +1324,14 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                   <CodeEditor
                     ref={editor}
                     value={source}
-                    path={note?.path || note?.title || ""}
+                    path={editorPath}
                     textSize={textSize}
                     readOnly={readOnly}
-                    initialCursor={initialDocument.current.cursor}
-                    initialScrollTop={initialDocument.current.scrollTop}
+                    wrap={type === "text"}
+                    smartQuotes={type === "text" && smartQuotesEnabled}
+                    jsonAction={jsonAction}
+                    snapshot={editorSnapshot}
+                    getInitialPosition={getInitialPosition}
                     onChange={changeContent}
                     onScroll={() => scrollPane("editor")}
                     onSelectionChange={savePosition}
@@ -1357,13 +1419,6 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                     }}
                   />
                 )}
-                {note?.largeEditor && (
-                  <SourceReadingControls
-                    textSize={textSize}
-                    onTextZoom={onTextZoom}
-                    onScroll={(action) => editor.current?.scrollSource?.(action)}
-                  />
-                )}
               </div>
             )}
             {viewMode === "split" && (
@@ -1409,51 +1464,49 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                     onEditSource={onEditTaskSource}
                   />
                 ) : (
-                  <Viewer key={themeKey} note={note} content={previewContent} textSize={textSize} />
+                  <Viewer
+                    key={themeKey}
+                    note={note}
+                    content={staticCode ? content : previewContent}
+                    textSize={textSize}
+                  />
                 )}
               </section>
             )}
             {showSource && (
               <div className="large-text-viewer">
-                <div className="source-rail">
-                  <span className="source-rail-label source-rail-space">
-                    Markdown source · Read-only
-                  </span>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="Copy Markdown source"
-                    aria-label="Copy Markdown source"
-                    disabled={!content}
-                    onClick={() =>
-                      void writeClipboard(content).then(
-                        () => onStatus("Copied Markdown source"),
-                        () => onStatus("Could not copy Markdown source. Please try again."),
-                      )
-                    }
-                  >
-                    <Copy />
-                  </button>
-                  <LineJump onJump={(line) => sourceReader.current?.goToLine?.(line)} />
-                </div>
                 <div id="viewer-container" className="preview-pane large-text-display flex-col">
                   <CodeEditor
                     ref={sourceReader}
-                    value={content}
-                    path={note?.path || "note.md"}
+                    value={readerValue}
+                    path={type === "md" ? note?.path || "note.md" : editorPath}
                     textSize={textSize}
                     readOnly
-                    onScroll={saveSourcePosition}
+                    wrap={type === "text"}
+                    jsonAction={jsonAction}
+                    snapshot={editorSnapshot}
+                    onCopy={() =>
+                      void writeClipboard(sourceRef.current.toString()).then(
+                        () =>
+                          onStatus(
+                            type === "md" ? "Copied Markdown source" : "Copied original text",
+                          ),
+                        () => onStatus("Could not copy text. Please try again."),
+                      )
+                    }
+                    onScroll={textViewer ? savePosition : saveSourcePosition}
                   />
                 </div>
-                <SourceReadingControls
-                  textSize={textSize}
-                  onTextZoom={onTextZoom}
-                  onScroll={(action) => sourceReader.current?.scrollSource?.(action)}
-                />
               </div>
             )}
           </div>
+          {!readOnly && (
+            <SourceReadingControls
+              textSize={textSize}
+              onTextZoom={onTextZoom}
+              onScroll={scrollActivePane}
+            />
+          )}
         </div>
         {externalChange && !externalChangeHidden ? (
           <ExternalChangeBanner

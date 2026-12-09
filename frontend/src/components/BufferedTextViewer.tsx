@@ -23,6 +23,7 @@ import {
 } from "../workspace/source-editor";
 import type { TextFold } from "../workspace/text-preview";
 import {
+  codeReaderTheme,
   codeSurfaceTheme,
   codeSyntaxHighlighting,
   languageHasSourceFolds,
@@ -83,12 +84,6 @@ function findInBuffer(
   return -1;
 }
 
-const previewTheme = EditorView.theme({
-  "&, .cm-gutters": { backgroundColor: "var(--mp-paper)" },
-  ".cm-content": { padding: "var(--mp-space-4) var(--mp-space-6)" },
-  ".cm-gutters": { padding: "0 var(--mp-space-3)", color: "var(--mp-muted)" },
-});
-
 export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function BufferedTextViewer(
   { content, path, folds, plain = false, textSize, position, onLeave },
   ref,
@@ -116,7 +111,7 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
       extensions: [
         language.of([]),
         codeSurfaceTheme,
-        previewTheme,
+        codeReaderTheme,
         codeSyntaxHighlighting,
         lineNumbers(),
         drawSelection(),

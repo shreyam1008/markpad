@@ -77,6 +77,12 @@ export function HelpContent({
           ))}
         </dl>
         <p>
+          For TXT and JSON, use Editor to change the draft or Viewer to read it with line numbers.
+          Format JSON changes the draft in Editor; Indent JSON changes the display in Viewer.
+          Markdown Source shows the raw text, Preview renders it, and Split shows Editor and Preview
+          side by side.
+        </p>
+        <p>
           Select text in Preview to copy it. Switch off Sync scroll when you want to read each Split
           pane independently.
         </p>
@@ -84,9 +90,8 @@ export function HelpContent({
       <section className="help-section">
         <h3>Large-file performance</h3>
         <p>
-          Large-file previews and Markdown Source have a wider scrollbar, page and file-end buttons,
-          and text zoom. Click the text size to reset it or use Ctrl/Cmd + scroll to zoom while
-          keeping your place.
+          Text documents put page navigation and text zoom at the bottom. Click the text size to
+          reset it or use Ctrl/Cmd + scroll to zoom near your place.
         </p>
         <p>
           <strong>Released in v0.15.2:</strong> One 5.06 MiB JSON file (8,701 lines) showed its

@@ -202,6 +202,14 @@ function ModalLayer({
     body = (
       <div className="space-y-3">
         <section>
+          <h3 className="font-bold">0.15.4 · Text and JSON views</h3>
+          <p>
+            Edit or read TXT and JSON with line numbers, find, line jumps, and shared page and
+            text-size controls. Viewer remembers its own reading position. Format JSON changes the
+            draft in one undoable edit; Indent JSON changes only the Viewer display.
+          </p>
+        </section>
+        <section>
           <h3 className="font-bold">0.15.3 · Faster source reading</h3>
           <p>
             Use wider source scrollbars, page and file-end controls, and text zoom that keeps your
@@ -480,6 +488,10 @@ function App() {
   const activeType = fileType(active?.path, active?.kind);
   const modes = availableViews(activeType, active);
   const readOnly = !!active?.previewOnly || isReadOnly(activeType);
+  const canUndoInView =
+    !readOnly &&
+    state.viewMode !== "source" &&
+    (activeType === "md" || state.viewMode === "markdown");
   const displaySession = useMemo<SessionState>(
     () => ({
       ...state.session,
@@ -920,7 +932,7 @@ function App() {
       },
       {
         id: "view.preview",
-        title: "Show preview",
+        title: activeType === "md" ? "Show preview" : "Show viewer",
         category: "View",
         shortcut: shortcutLabel("view.preview"),
         enabled: modes.includes("viewer"),
@@ -954,7 +966,7 @@ function App() {
         title: "Undo",
         category: "Edit",
         shortcut: shortcutLabel("edit.undo"),
-        enabled: !readOnly && undoAvailable,
+        enabled: canUndoInView && undoAvailable,
         run: () => workspace.current?.undo(),
       },
       {
@@ -962,7 +974,7 @@ function App() {
         title: "Redo",
         category: "Edit",
         shortcut: shortcutLabel("edit.redo"),
-        enabled: !readOnly && redoAvailable,
+        enabled: canUndoInView && redoAvailable,
         run: () => workspace.current?.redo(),
       },
       {
@@ -1035,8 +1047,10 @@ function App() {
     ],
     [
       active,
+      activeType,
       adjustTextZoom,
       adjustUiZoom,
+      canUndoInView,
       chooseView,
       create,
       modes,
@@ -1355,7 +1369,7 @@ function App() {
             <div className="document-actions flex gap-1.5 flex-shrink-0">
               <button
                 className="icon-btn"
-                disabled={readOnly || !undoAvailable}
+                disabled={!canUndoInView || !undoAvailable}
                 title="Undo"
                 onClick={() => workspace.current?.undo()}
               >
@@ -1363,7 +1377,7 @@ function App() {
               </button>
               <button
                 className="icon-btn"
-                disabled={readOnly || !redoAvailable}
+                disabled={!canUndoInView || !redoAvailable}
                 title="Redo"
                 onClick={() => workspace.current?.redo()}
               >

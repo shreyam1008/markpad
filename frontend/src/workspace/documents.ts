@@ -93,6 +93,10 @@ export function fileExtension(path = ""): string {
   return dot >= 0 ? name.slice(dot + 1) : name;
 }
 
+export function sourceLineBreak(source: string): string {
+  return /\r\n?|\n/.exec(source)?.[0] ?? "\n";
+}
+
 export function fileType(path = "", kind = ""): FileType {
   if (kind === "markdown") return "md";
   if (kind === "text") return "text";
@@ -118,7 +122,7 @@ export function isReadOnly(type: FileType): boolean {
 
 export function availableViews(type: FileType, note?: NoteInfo): ViewMode[] {
   if (note?.previewOnly || isReadOnly(type)) return ["viewer"];
-  if (note?.largeEditor) return ["markdown"];
+  if (note?.largeEditor && type === "md") return ["markdown"];
   if (type === "md") return ["markdown", "split", "viewer", "source"];
   return ["markdown", "viewer"];
 }
@@ -137,7 +141,6 @@ export function viewLabel(type: FileType, mode: ViewMode): string {
   if (mode === "split") return "Split";
   if (mode === "source") return "Source";
   if (type === "md") return "Preview";
-  if (type === "code") return "Code View";
   return "Viewer";
 }
 

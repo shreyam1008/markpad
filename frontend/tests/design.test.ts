@@ -177,20 +177,22 @@ describe("design contract", () => {
   });
 
   test("contains long source lines inside responsive text and code viewers", async () => {
-    const [styles, workspace] = await Promise.all([
+    const [styles, workspace, editor] = await Promise.all([
       source("../src/styles.css"),
       source("../src/components/DocumentWorkspace.tsx"),
+      source("../src/components/CodeEditor.tsx"),
     ]);
     const workbench = styles.slice(styles.indexOf("/* Markpad Workbench"));
-    expect(workspace).toContain("viewer-${type}");
-    expect(workspace).toContain('plainCode ? "code" : "text"');
-    expect(workspace).toContain("<TextViewer content={content} />");
+    expect(workspace).toContain('(textViewer && viewMode === "viewer" && !staticCode)');
+    expect(workspace).toContain('wrap={type === "text"}');
+    expect(editor).toContain("EditorView.lineWrapping");
+    expect(editor).toContain("lineNumbers()");
     expect(styles).toMatch(/#viewer pre \{[\s\S]*?overflow-x: auto !important;/);
-    expect(styles).toMatch(/\.plain-text-view \{[\s\S]*?white-space: pre-wrap;/);
     expect(workbench).toContain("overflow-x: hidden !important");
     expect(workbench).toContain(".preview-pane .viewer-code > pre {");
     expect(workbench).toContain("padding-inline: clamp(24px, 4vw, 64px) !important");
-    expect(workbench).toContain("width: min(100%, 110ch)");
+    expect(workbench).toContain(".large-text-buffer .cm-scroller");
+    expect(workbench).toContain("#editor.code-editor-host .cm-content.cm-lineWrapping");
   });
 
   test("keeps derived document props stable and diagrams off the startup path", async () => {

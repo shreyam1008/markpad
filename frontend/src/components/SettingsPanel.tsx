@@ -447,8 +447,8 @@ export function SettingsPanel({
                 <div>
                   <strong>File handling</strong>
                   <span>
-                    Markdown opens in Editor, Split, or Preview. Text and code open in Editor or
-                    Viewer. Binary documents use the system viewer.
+                    Markdown has Editor, Split, Preview, and Source. Text and code have Editor and
+                    read-only Viewer. Other file types have dedicated previews or open externally.
                   </span>
                 </div>
               </div>

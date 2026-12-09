@@ -3,6 +3,7 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  isolateHistory,
   redo,
   redoDepth,
   undo,
@@ -31,9 +32,9 @@ import {
   Compartment,
   EditorState,
   StateEffect,
+  Text,
   Transaction,
   type Extension,
-  type Text,
 } from "@codemirror/state";
 import {
   EditorView,
@@ -53,9 +54,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type RefObject,
 } from "react";
 
-import { fileExtension } from "../workspace/documents";
+import { fileExtension, sourceLineBreak } from "../workspace/documents";
+import { smartQuote } from "../workspace/smart-quotes";
 import {
   collapseSourceSections,
   goToSourceLine,
@@ -68,6 +71,7 @@ import {
   type SourceRange,
   type SourceScroll,
 } from "../workspace/source-editor";
+import { Code2, Copy } from "./icons";
 import { FoldControls, LineJump } from "./SourceNavigation";
 
 /**
@@ -85,6 +89,9 @@ export interface EditorHandle {
   readonly lineHeight?: number;
   focus(): void;
   restoreScrollTop?(value: number): void;
+  replaceContent?(value: string): void;
+  readSelection?(): string;
+  replaceSelection?(value: string, cursor: number): void;
   goToLine?(line: number): void;
   scrollSource?(action: SourceScroll): void;
   setSelectionRange(start: number, end: number): void;
@@ -93,13 +100,22 @@ export interface EditorHandle {
   redo?(): boolean;
 }
 
+export interface EditorSnapshot {
+  value: string | Text;
+  state: EditorState;
+}
+
 interface Props {
   value: string | Text;
   path: string;
   textSize: number;
   readOnly?: boolean;
-  initialCursor?: number;
-  initialScrollTop?: number;
+  wrap?: boolean;
+  smartQuotes?: boolean;
+  onCopy?: () => void;
+  jsonAction?: { run(): void; indented?: boolean; disabled?: boolean };
+  snapshot?: RefObject<EditorSnapshot | undefined>;
+  getInitialPosition?(): { cursor: number; editor: number };
   onChange?(value: string | Text, start: number, end: number): void;
   onScroll?(): void;
   onSelectionChange?(): void;
@@ -275,11 +291,10 @@ const languageLoaders: Record<string, LanguageLoader> = {
 const languageCache = new Map<string, Promise<Extension | null>>();
 
 function loadLanguage(key: string): Promise<Extension | null> | undefined {
-  const loader = languageLoaders[key];
-  if (!loader) return undefined;
+  if (!Object.hasOwn(languageLoaders, key)) return undefined;
   const cached = languageCache.get(key);
   if (cached) return cached;
-  const loaded = loader().catch(() => null);
+  const loaded = languageLoaders[key]().catch(() => null);
   languageCache.set(key, loaded);
   return loaded;
 }
@@ -315,6 +330,10 @@ export function languageKeyForPath(path = ""): string {
 
 export function loadCodeLanguage(path: string) {
   return loadLanguage(languageKeyForPath(path));
+}
+
+export function hasCodeLanguage(path: string): boolean {
+  return Object.hasOwn(languageLoaders, languageKeyForPath(path));
 }
 
 export function languageHasSourceFolds(path: string): boolean {
@@ -383,6 +402,12 @@ export const codeSurfaceTheme = EditorView.theme({
   },
 });
 
+export const codeReaderTheme = EditorView.theme({
+  "&, .cm-gutters": { backgroundColor: "var(--mp-paper)" },
+  ".cm-content": { padding: "var(--mp-space-4) var(--mp-space-6)" },
+  ".cm-gutters": { padding: "0 var(--mp-space-3)", color: "var(--mp-muted)" },
+});
+
 const markpadHighlightStyle = HighlightStyle.define([
   {
     tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment],
@@ -442,6 +467,19 @@ export const codeSyntaxHighlighting = syntaxHighlighting(markpadHighlightStyle);
 
 const clamp = (value: number, max: number) => Math.max(0, Math.min(Math.trunc(value), max));
 
+function sourceDocument(value: string | Text): Text {
+  return typeof value === "string" ? Text.of(value.split(/\r\n?|\n/)) : value;
+}
+
+function restoreSourceTop(view: EditorView, value: number) {
+  view.requestMeasure({
+    read: () => Math.max(0, value),
+    write: (top, currentView) => {
+      currentView.scrollDOM.scrollTop = top;
+    },
+  });
+}
+
 function jsonSectionRanges(state: EditorState, tree: ReturnType<typeof syntaxTree>): SourceRange[] {
   const container = tree.topNode.getChild("Object") ?? tree.topNode.getChild("Array");
   if (!container) return [];
@@ -469,8 +507,12 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     path,
     textSize,
     readOnly = false,
-    initialCursor = 0,
-    initialScrollTop = 0,
+    wrap = false,
+    smartQuotes = false,
+    onCopy,
+    jsonAction,
+    snapshot,
+    getInitialPosition,
     onChange,
     onScroll,
     onSelectionChange,
@@ -481,10 +523,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
-  const initialValue = useRef(value);
-  const initialPath = useRef(path);
-  const initialCursorRef = useRef(initialCursor);
-  const initialScrollRef = useRef(initialScrollTop);
+  const latestValue = useRef(value);
   const syncing = useRef(false);
   const renderedValue = useRef(value);
   const languageRequest = useRef(0);
@@ -492,9 +531,12 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const onScrollRef = useRef(onScroll);
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onHistoryAvailabilityRef = useRef(onHistoryAvailability);
+  const smartQuotesRef = useRef(smartQuotes);
   const key = languageKeyForPath(path);
   const strictJSON = fileExtension(path) === "json";
-  const surfaceLabel = `${key || "Plain text"} ${readOnly ? "source" : "editor"}`;
+  const viewLabel = key === "markdown" ? "source" : "viewer";
+  const surfaceLabel = `${key === "txt" || !key ? "Plain text" : key} ${readOnly ? viewLabel : "editor"}`;
+  const copyLabel = viewLabel === "source" ? "Copy Markdown source" : "Copy original";
   const jsonSections = strictJSON || key === "jsonc";
   const sourceFolding = jsonSections || languageHasSourceFolds(path);
   const collapseFrame = useRef(0);
@@ -502,14 +544,19 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const [collapsing, setCollapsing] = useState(false);
   const [markdownLimited, setMarkdownLimited] = useState(false);
 
+  latestValue.current = value;
   onChangeRef.current = onChange;
   onScrollRef.current = onScroll;
   onSelectionChangeRef.current = onSelectionChange;
   onHistoryAvailabilityRef.current = onHistoryAvailability;
+  smartQuotesRef.current = smartQuotes;
 
   useEffect(() => {
     const target = host.current;
     if (!target) return;
+    const initialValue = latestValue.current;
+    const asString = typeof initialValue === "string";
+    const lineBreak = asString ? sourceLineBreak(initialValue) : "\n";
     const updateListener = EditorView.updateListener.of((update) => {
       if (
         update.transactions.some((tx) =>
@@ -519,8 +566,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         setMarkdownLimited(true);
       }
       if (update.docChanged && !syncing.current) {
-        const next =
-          typeof initialValue.current === "string" ? update.state.doc.toString() : update.state.doc;
+        const next = asString ? update.state.sliceDoc() : update.state.doc;
         renderedValue.current = next;
         const selection = update.state.selection.main;
         onChangeRef.current?.(next, selection.from, selection.to);
@@ -533,65 +579,107 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         );
       }
     });
-    const state = EditorState.create({
-      doc: initialValue.current,
-      extensions: [
-        codeSurfaceTheme,
-        codeSyntaxHighlighting,
-        lineNumbers(),
-        language.current.of([]),
-        highlightActiveLine(),
-        highlightActiveLineGutter(),
-        bracketMatching(),
-        history(),
-        indentOnInput(),
-        keymap.of([
-          ...(readOnly ? sourceReadingKeymap : [indentWithTab]),
-          ...defaultKeymap,
-          ...historyKeymap,
-        ]),
-        EditorView.editable.of(!readOnly),
-        EditorState.readOnly.of(readOnly),
-        EditorView.contentAttributes.of({
-          "aria-label": `${languageKeyForPath(initialPath.current) || "Plain text"} ${readOnly ? "source" : "editor"}`,
-          spellcheck: "false",
-          ...(readOnly ? { tabindex: "0", "aria-readonly": "true" } : {}),
-        }),
-        EditorView.editorAttributes.of({
-          "data-editor": "codemirror",
-        }),
-        updateListener,
-        readOnly ? drawSelection() : placeholder("Start writing…"),
-      ],
-    });
+    const extensions: Extension[] = [
+      codeSurfaceTheme,
+      codeSyntaxHighlighting,
+      lineNumbers(),
+      language.current.of([]),
+      highlightActiveLine(),
+      highlightActiveLineGutter(),
+      drawSelection(),
+      ...(lineBreak !== "\n"
+        ? [
+            EditorState.lineSeparator.of(lineBreak),
+            EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n?|\n/g, lineBreak)),
+          ]
+        : []),
+      ...(wrap ? [EditorView.lineWrapping] : []),
+      ...(readOnly
+        ? [codeReaderTheme]
+        : [
+            bracketMatching(),
+            history(),
+            indentOnInput(),
+            EditorView.inputHandler.of((editor, from, to, text) => {
+              if (!smartQuotesRef.current || editor.composing || (text !== "'" && text !== '"')) {
+                return false;
+              }
+              const previous = editor.state.sliceDoc(Math.max(0, from - 1), from);
+              const quote = smartQuote(text, previous, previous.length, false);
+              if (!quote) return false;
+              editor.dispatch({
+                changes: { from, to, insert: quote },
+                selection: { anchor: from + quote.length },
+                userEvent: "input.type",
+              });
+              return true;
+            }),
+          ]),
+      keymap.of([
+        ...(readOnly ? sourceReadingKeymap : [indentWithTab]),
+        ...defaultKeymap,
+        ...(readOnly ? [] : historyKeymap),
+      ]),
+      EditorView.editable.of(!readOnly),
+      EditorState.readOnly.of(readOnly),
+      EditorView.contentAttributes.of({
+        spellcheck: "false",
+        ...(readOnly
+          ? { tabindex: "0", role: "textbox", "aria-readonly": "true", "aria-multiline": "true" }
+          : {}),
+      }),
+      EditorView.editorAttributes.of({
+        "data-editor": "codemirror",
+      }),
+      updateListener,
+      ...(readOnly ? [] : [placeholder("Start writing…")]),
+    ];
+    const retained = snapshot?.current;
+    const restored = retained?.value === initialValue ? retained?.state : undefined;
+    const doc = restored?.doc ?? sourceDocument(initialValue);
+    const position = getInitialPosition?.();
+    if (snapshot && !readOnly) snapshot.current = undefined;
+    const state =
+      restored && !readOnly
+        ? restored.update({ effects: StateEffect.reconfigure.of(extensions) }).state
+        : EditorState.create({
+            doc,
+            selection: { anchor: clamp(position?.cursor ?? 0, doc.length) },
+            extensions,
+          });
     const currentView = new EditorView({ state, parent: target });
-    renderedValue.current = initialValue.current;
+    renderedValue.current = initialValue;
     const handleScroll = () => onScrollRef.current?.();
     currentView.scrollDOM.addEventListener("scroll", handleScroll, { passive: true });
     view.current = currentView;
-    currentView.dispatch({
-      selection: {
-        anchor: clamp(initialCursorRef.current, currentView.state.doc.length),
-      },
-    });
-    currentView.scrollDOM.scrollTop = Math.max(0, initialScrollRef.current);
+    onHistoryAvailabilityRef.current?.(undoDepth(state) > 0, redoDepth(state) > 0);
+    if (position?.editor) restoreSourceTop(currentView, position.editor);
     return () => {
+      if (snapshot && !readOnly) {
+        // Keep one undo stack and one text tree while reading, without
+        // retaining the previous editor's parse tree or view extensions.
+        const { state } = currentView.state.update({
+          effects: StateEffect.reconfigure.of(history()),
+        });
+        snapshot.current = { value: renderedValue.current, state };
+      }
       currentView.scrollDOM.removeEventListener("scroll", handleScroll);
       currentView.destroy();
       if (view.current === currentView) view.current = null;
     };
-  }, [readOnly]);
+  }, [getInitialPosition, readOnly, snapshot, wrap]);
 
   useEffect(() => {
     const currentView = view.current;
     if (!currentView) return;
     if (renderedValue.current === value) return;
+    const doc = sourceDocument(value);
     syncing.current = true;
     currentView.dispatch({
-      changes: { from: 0, to: currentView.state.doc.length, insert: value },
+      changes: { from: 0, to: currentView.state.doc.length, insert: doc },
       selection: {
-        anchor: clamp(currentView.state.selection.main.anchor, value.length),
-        head: clamp(currentView.state.selection.main.head, value.length),
+        anchor: clamp(currentView.state.selection.main.anchor, doc.length),
+        head: clamp(currentView.state.selection.main.head, doc.length),
       },
       annotations: Transaction.addToHistory.of(false),
     });
@@ -620,7 +708,6 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         effects: language.current.reconfigure([
           extension,
           sourceFolding ? [foldGutter(), keymap.of(foldKeymap)] : [],
-          jsonSections ? drawSelection() : [],
           markdown
             ? EditorState.transactionExtender.of((tx) => {
                 if (!tx.docChanged) return null;
@@ -638,7 +725,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       if (jsonSections) setSectionsReady(true);
     });
     return () => cancelAnimationFrame(collapseFrame.current);
-  }, [jsonSections, key, readOnly, sourceFolding, strictJSON, surfaceLabel]);
+  }, [jsonSections, key, readOnly, sourceFolding, strictJSON, surfaceLabel, wrap]);
 
   useLayoutEffect(() => {
     resizeSourceText(host.current, view.current, textSize);
@@ -654,12 +741,37 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         if (view.current) view.current.scrollDOM.scrollTop = Math.max(0, value);
       },
       restoreScrollTop(value) {
-        view.current?.requestMeasure({
-          read: () => Math.max(0, value),
-          write: (top, currentView) => {
-            currentView.scrollDOM.scrollTop = top;
-          },
+        if (view.current) restoreSourceTop(view.current, value);
+      },
+      replaceContent(value) {
+        const editor = view.current;
+        if (!editor || editor.state.readOnly) return;
+        const doc = sourceDocument(value);
+        editor.dispatch({
+          changes: { from: 0, to: editor.state.doc.length, insert: doc },
+          selection: { anchor: clamp(editor.state.selection.main.head, doc.length) },
+          annotations: isolateHistory.of("full"),
+          userEvent: "input.format",
+          scrollIntoView: true,
         });
+        editor.focus();
+      },
+      readSelection() {
+        const state = view.current?.state;
+        return state?.doc.sliceString(state.selection.main.from, state.selection.main.to) ?? "";
+      },
+      replaceSelection(value, cursor) {
+        const editor = view.current;
+        if (!editor || editor.state.readOnly) return;
+        const { from, to } = editor.state.selection.main;
+        editor.dispatch({
+          changes: { from, to, insert: sourceDocument(value) },
+          selection: { anchor: from + cursor },
+          annotations: isolateHistory.of("full"),
+          userEvent: "input.format",
+          scrollIntoView: true,
+        });
+        editor.focus();
       },
       get scrollTopForRestore() {
         const currentView = view.current;
@@ -750,9 +862,29 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
 
   return (
     <>
-      {jsonSections && (
-        <div className="source-rail">
-          <span className="source-rail-label">{strictJSON ? "JSON source" : "JSONC source"}</span>
+      <div className="source-rail source-document-tools">
+        {readOnly && <span className="source-rail-label">Read-only</span>}
+        {jsonAction && strictJSON && (
+          <button
+            type="button"
+            className="document-action"
+            title={
+              jsonAction.disabled
+                ? "This JSON is too large to format here"
+                : readOnly
+                  ? "Indent JSON (display only)"
+                  : "Format JSON in the editor"
+            }
+            aria-label={readOnly ? "Indent JSON" : "Format JSON"}
+            aria-pressed={jsonAction.indented}
+            disabled={jsonAction.disabled}
+            onClick={jsonAction.run}
+          >
+            <Code2 />
+            <span className="source-button-label">{readOnly ? "Indent" : "Format JSON"}</span>
+          </button>
+        )}
+        {jsonSections && (
           <FoldControls
             disabled={!sectionsReady}
             collapsing={collapsing}
@@ -763,12 +895,24 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
               if (view.current) unfoldAll(view.current);
             }}
           />
-          <output className="source-rail-space source-rail-label">
-            {collapsing ? "Finding sections…" : ""}
-          </output>
-          <LineJump onJump={(line) => view.current && goToSourceLine(view.current, line)} />
-        </div>
-      )}
+        )}
+        {onCopy && (
+          <button
+            type="button"
+            className="icon-btn"
+            title={copyLabel}
+            aria-label={copyLabel}
+            disabled={!value.length}
+            onClick={onCopy}
+          >
+            <Copy />
+          </button>
+        )}
+        <output className="source-rail-space source-rail-label">
+          {collapsing ? "Finding sections…" : ""}
+        </output>
+        <LineJump onJump={(line) => view.current && goToSourceLine(view.current, line)} />
+      </div>
       {markdownLimited && <p className="large-text-notice">{markdownSyntaxNotice}</p>}
       <div
         ref={host}
