@@ -46,7 +46,7 @@ import {
   Undo2,
   X,
 } from "./components/icons";
-import { PagedTextViewer } from "./components/PagedTextViewer";
+import { LargeTextViewer, type TextPreviewMemory } from "./components/LargeTextViewer";
 import { ProductTour } from "./components/ProductTour";
 import { QuitDialog } from "./components/QuitDialog";
 import { SettingsPanel } from "./components/SettingsPanel";
@@ -199,6 +199,15 @@ function ModalLayer({
     title = "Changelog";
     body = (
       <div className="space-y-3">
+        <section>
+          <h3 className="font-bold">0.15.2 · Continuous large-file viewing</h3>
+          <p>
+            Scroll through large files without page breaks, jump to a line, or find the next or
+            previous match. Collapse nested JSON objects and arrays in previews and in the JSON
+            editor. Preview loading avoids an extra copy of the file, and indentation remains
+            display-only.
+          </p>
+        </section>
         <section>
           <h3 className="font-bold">0.15.1 · Large files open faster</h3>
           <p>
@@ -400,6 +409,15 @@ function ModalLayer({
 
 function App() {
   const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState);
+  const previewMemory = useRef(new Map<string, TextPreviewMemory>());
+  useEffect(() => {
+    const open = new Set(
+      state.session.notes.filter((note) => note.previewOnly).map((note) => note.id),
+    );
+    for (const id of previewMemory.current.keys()) {
+      if (!open.has(id)) previewMemory.current.delete(id);
+    }
+  }, [state.session.notes]);
   const [startupError, setStartupError] = useState("");
   const [openError, setOpenError] = useState("");
   const [activeDirty, setActiveDirty] = useState(false);
@@ -466,6 +484,9 @@ function App() {
     setSettingsOpen(false);
     setModal(undefined);
     setFindOpen(true);
+    const input = document.querySelector<HTMLInputElement>("#find-bar input");
+    input?.focus();
+    input?.select();
   }, []);
   const updateHistoryAvailability = useCallback((undo: boolean, redo: boolean) => {
     setUndoAvailable(undo);
@@ -1344,9 +1365,10 @@ function App() {
           )}
           <div className="document-stage relative flex-1 flex overflow-hidden">
             {active?.previewOnly ? (
-              <PagedTextViewer
+              <LargeTextViewer
                 key={active.id}
                 note={active}
+                memory={previewMemory}
                 textSize={preferences.textSize}
                 findOpen={findOpen}
                 onCloseFind={() => setFindOpen(false)}

@@ -39,6 +39,7 @@ import type {
 } from "../workspace/types";
 import { CodeEditor, type EditorHandle } from "./CodeEditor";
 import { ExternalChangeBanner } from "./ExternalChangeBanner";
+import { FindBar } from "./FindBar";
 import { SaveConflictDialog } from "./SaveConflictDialog";
 import { TaskDocument } from "./TaskDocument";
 import { TextViewer } from "./TextViewer";
@@ -63,7 +64,7 @@ function revealWrappedTextareaPosition(input: HTMLTextAreaElement, position: num
     height: "auto",
     padding: style.padding,
     border: "0",
-    whiteSpace: "pre-wrap",
+    whiteSpace: input.wrap === "off" ? "pre" : "pre-wrap",
     overflowWrap: style.overflowWrap,
     wordBreak: style.wordBreak,
     tabSize: style.tabSize,
@@ -81,6 +82,8 @@ function revealWrappedTextareaPosition(input: HTMLTextAreaElement, position: num
   mirror.append(marker);
   document.body.append(mirror);
   input.scrollTop = Math.max(0, marker.offsetTop - input.clientHeight / 3);
+  if (input.wrap === "off")
+    input.scrollLeft = Math.max(0, marker.offsetLeft - input.clientWidth / 3);
   mirror.remove();
 }
 
@@ -429,7 +432,6 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     const editor = useRef<EditorHandle | null>(null);
     const viewer = useRef<HTMLDivElement>(null);
     const area = useRef<HTMLDivElement>(null);
-    const findInput = useRef<HTMLInputElement>(null);
     const committed = useRef(initialContent);
     const committedDirty = useRef(note?.dirty ?? false);
     const initialDocument = useRef({
@@ -489,7 +491,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     );
     const readPosition = useCallback(
       () => ({
-        editor: editor.current?.scrollTop ?? 0,
+        editor: editor.current?.scrollTopForRestore ?? editor.current?.scrollTop ?? 0,
         viewer: viewer.current?.scrollTop ?? 0,
         cursor: editor.current?.selectionStart ?? 0,
       }),
@@ -556,12 +558,6 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         historyIndex.current < history.current.length - 1,
       );
     }, [onHistoryAvailability]);
-
-    useEffect(() => {
-      if (!findOpen) return;
-      const frame = requestAnimationFrame(() => findInput.current?.focus());
-      return () => cancelAnimationFrame(frame);
-    }, [findOpen]);
 
     useEffect(() => {
       const initial = initialDocument.current;
@@ -902,20 +898,24 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       [changeContent],
     );
 
-    const findNext = useCallback((query: string) => {
+    const findNext = useCallback((query: string, backward = false, refine = false) => {
       const input = editor.current;
       if (!input || !query) {
         setFindInfo("");
         return { index: 0, count: 0 };
       }
-      const match = findText(contentRef.current, query, input.selectionEnd);
+      const from = backward || refine ? input.selectionStart : input.selectionEnd;
+      const match = findText(contentRef.current, query, from, backward);
       if (!match.count) {
-        setFindInfo("No results");
+        setFindInfo("No matches");
         return { index: 0, count: 0 };
       }
-      input.focus();
       input.setSelectionRange(match.position, match.position + query.length);
-      input.revealSelection?.();
+      if (input instanceof HTMLTextAreaElement) {
+        revealWrappedTextareaPosition(input, match.position);
+      } else {
+        input.revealSelection?.();
+      }
       setFindInfo(`${match.index + 1} of ${match.count}`);
       return { index: match.index, count: match.count };
     }, []);
@@ -1095,10 +1095,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           input.setSelectionRange(position, position);
           if (input instanceof HTMLTextAreaElement) {
             revealWrappedTextareaPosition(input, position);
-          } else {
-            const lineHeight = input.lineHeight ?? Math.max(16, textSize * 1.72);
-            input.scrollTop = Math.max(0, line * lineHeight - input.clientHeight / 3);
-          }
+          } else input.revealSelection?.();
         },
         getContent: () => contentRef.current,
       }),
@@ -1115,7 +1112,6 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         saveCurrent,
         scheduleDraft,
         stepHistory,
-        textSize,
       ],
     );
 
@@ -1141,29 +1137,20 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
             </div>
           )}
           {findOpen && !(type === "md" && isTaskDocument(content) && viewMode !== "markdown") && (
-            <div
-              id="find-bar"
-              className="find-rail flex items-center gap-2 px-3 py-1.5 border-b border-border-soft bg-hover"
-            >
-              <input
-                ref={findInput}
-                value={findQuery}
-                onChange={(event) => {
-                  setFindQuery(event.target.value);
-                  findNext(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") findNext(findQuery);
-                  if (event.key === "Escape") onCloseFind();
-                }}
-                placeholder="Find in editor…"
-                className="flex-1 bg-transparent border-none outline-none text-[13px]"
-              />
-              <span className="text-[11px] text-muted">{findInfo}</span>
-              <button className="text-muted hover:text-ink" onClick={onCloseFind}>
-                ×
-              </button>
-            </div>
+            <FindBar
+              query={findQuery}
+              status={findInfo}
+              disabled={!showEditor}
+              onChange={(query) => {
+                setFindQuery(query);
+                findNext(query, false, true);
+              }}
+              onFind={(backward) => findNext(findQuery, backward)}
+              onClose={() => {
+                onCloseFind();
+                editor.current?.focus();
+              }}
+            />
           )}
           <div
             ref={area}

@@ -1,0 +1,216 @@
+import { defaultKeymap } from "@codemirror/commands";
+import {
+  foldEffect,
+  foldGutter,
+  foldKeymap,
+  foldedRanges,
+  foldService,
+  unfoldAll,
+} from "@codemirror/language";
+import { Compartment, EditorState, type Text } from "@codemirror/state";
+import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
+import {
+  forwardRef,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+} from "react";
+
+import {
+  collapseSourceSections,
+  goToSourceLine,
+  revealSourceRange,
+  type SourceRange,
+} from "../workspace/source-editor";
+import type { TextFold } from "../workspace/text-preview";
+import { codeSurfaceTheme, codeSyntaxHighlighting, loadCodeLanguage } from "./CodeEditor";
+
+export interface BufferedPosition {
+  top: number;
+  left: number;
+  anchor: number;
+  head: number;
+  folds: SourceRange[];
+}
+
+export interface BufferedTextHandle {
+  find(
+    query: string,
+    start: number | undefined,
+    backward: boolean,
+  ): { offset: number; end: number; line: number } | undefined;
+  goToLine(line: number): void;
+  collapseSections(): void;
+  expandAll(): void;
+  focus(): void;
+}
+
+interface Props {
+  content: Text;
+  path: string;
+  folds: readonly TextFold[];
+  textSize: number;
+  position?: BufferedPosition;
+  onLeave(position: BufferedPosition): void;
+}
+
+function visibleStart(view: EditorView): number {
+  const top = view.scrollDOM.getBoundingClientRect().top - view.documentTop;
+  return view.lineBlockAtHeight(top).from;
+}
+
+function findInBuffer(
+  doc: Text,
+  query: string,
+  start: number,
+  end: number,
+  backward: boolean,
+): number {
+  const cursor = doc.iterRange(start, end);
+  let offset = start;
+  while (!cursor.next().done) {
+    if (backward) offset -= cursor.value.length;
+    const found = backward ? cursor.value.lastIndexOf(query) : cursor.value.indexOf(query);
+    if (found >= 0) return offset + found;
+    if (!backward) offset += cursor.value.length;
+  }
+  return -1;
+}
+
+const previewTheme = EditorView.theme({
+  "&, .cm-gutters": { backgroundColor: "var(--mp-paper)" },
+  ".cm-content": { padding: "var(--mp-space-4) var(--mp-space-6)" },
+  ".cm-gutters": { padding: "0 var(--mp-space-3)", color: "var(--mp-muted)" },
+});
+
+export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function BufferedTextViewer(
+  { content, path, folds, textSize, position, onLeave },
+  ref,
+) {
+  const host = useRef<HTMLDivElement>(null);
+  const editor = useRef<EditorView | null>(null);
+  const initialPosition = useRef(position);
+  const leave = useRef(onLeave);
+  leave.current = onLeave;
+
+  useLayoutEffect(() => {
+    if (!host.current) return;
+    const language = new Compartment();
+    const rangesByLine = new Map(folds.map((range) => [range.line, range]));
+    const saved = initialPosition.current;
+    const clamp = (pos: number) => Math.min(pos, content.length);
+    const state = EditorState.create({
+      doc: content,
+      selection: { anchor: clamp(saved?.anchor ?? 0), head: clamp(saved?.head ?? 0) },
+      extensions: [
+        language.of([]),
+        codeSurfaceTheme,
+        previewTheme,
+        codeSyntaxHighlighting,
+        lineNumbers(),
+        drawSelection(),
+        EditorState.readOnly.of(true),
+        EditorView.editable.of(false),
+        EditorView.contentAttributes.of({
+          tabindex: "0",
+          role: "textbox",
+          "aria-label": "Large file preview",
+          "aria-readonly": "true",
+          "aria-multiline": "true",
+        }),
+        keymap.of(folds.length ? [...defaultKeymap, ...foldKeymap] : defaultKeymap),
+        ...(folds.length
+          ? [
+              foldGutter(),
+              foldService.of(
+                (state, start) => rangesByLine.get(state.doc.lineAt(start).number) ?? null,
+              ),
+            ]
+          : []),
+      ],
+    });
+    const view = new EditorView({ state, parent: host.current });
+    editor.current = view;
+    const loaded = loadCodeLanguage(path);
+    void loaded?.then((extension) => {
+      if (editor.current === view) view.dispatch({ effects: language.reconfigure(extension) });
+    });
+    let frame = 0;
+    if (saved) {
+      const effects = saved.folds.map((range) => foldEffect.of(range));
+      view.dispatch({
+        effects: [...effects, EditorView.scrollIntoView(clamp(saved.top), { y: "start" })],
+      });
+      frame = requestAnimationFrame(() => {
+        view.scrollDOM.scrollLeft = saved.left;
+      });
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      const ranges: SourceRange[] = [];
+      foldedRanges(view.state).between(0, view.state.doc.length, (from, to) => {
+        ranges.push({ from, to });
+      });
+      leave.current({
+        top: visibleStart(view),
+        left: view.scrollDOM.scrollLeft,
+        anchor: view.state.selection.main.anchor,
+        head: view.state.selection.main.head,
+        folds: ranges,
+      });
+      editor.current = null;
+      view.destroy();
+    };
+  }, [content, folds, path]);
+
+  useLayoutEffect(() => {
+    editor.current?.requestMeasure();
+  }, [textSize]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      find(query, start, backward) {
+        const view = editor.current;
+        if (!view) return undefined;
+        const doc = view.state.doc;
+        const after = start ?? visibleStart(view);
+        const limit = backward ? 0 : doc.length;
+        const wrap = backward ? doc.length : 0;
+        let from = findInBuffer(doc, query, after, limit, backward);
+        // Search from the other end without cutting a match in two at the cursor.
+        if (from < 0 && after !== wrap) from = findInBuffer(doc, query, wrap, limit, backward);
+        if (from < 0) return undefined;
+        const end = from + query.length;
+        revealSourceRange(view, from, end);
+        return { offset: from, end, line: view.state.doc.lineAt(from).number };
+      },
+      goToLine(line) {
+        if (editor.current) goToSourceLine(editor.current, line);
+      },
+      collapseSections() {
+        const view = editor.current;
+        if (!view) return;
+        const sections = folds.filter((fold) => fold.depth === 1);
+        collapseSourceSections(view, sections.length ? sections : folds.slice(0, 1));
+      },
+      expandAll() {
+        if (editor.current) unfoldAll(editor.current);
+      },
+      focus() {
+        editor.current?.focus();
+      },
+    }),
+    [folds],
+  );
+
+  return (
+    <div
+      ref={host}
+      id="viewer"
+      className="large-text-buffer"
+      style={{ "--markpad-code-size": `${textSize}px` } as CSSProperties}
+    />
+  );
+});

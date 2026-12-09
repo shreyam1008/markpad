@@ -14,7 +14,7 @@ import (
 	"markpad/internal/brand"
 )
 
-const Version = "0.15.1"
+const Version = "0.15.2"
 
 // Linker-overridable for isolated QA builds; releases always use the brand contract default.
 var singleInstanceID = brand.SingleInstanceID
@@ -138,6 +138,7 @@ func main() {
 		Name: brand.ProductName,
 		Assets: application.AssetOptions{
 			Handler:        application.AssetFileServerFS(frontendAssets()),
+			Middleware:     app.textPreviewMiddleware,
 			DisableLogging: true,
 		},
 		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},

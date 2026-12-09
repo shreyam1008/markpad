@@ -38,23 +38,27 @@ export function countText(content: string) {
 }
 
 /** Count all results, retaining only the next position rather than an unbounded match array. */
-export function findText(content: string, query: string, after: number) {
+export function findText(content: string, query: string, after: number, backward = false) {
   if (!query) return { count: 0, index: 0, position: -1 };
-  const haystack = content.toLowerCase();
-  const needle = query.toLowerCase();
+  // Match the original text so length-changing lowercasing (such as İ) can't
+  // shift the selection away from the match.
+  const needle = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
   let count = 0;
   let first = -1;
+  let last = -1;
   let position = -1;
   let index = 0;
-  let offset = 0;
-  while ((offset = haystack.indexOf(needle, offset)) >= 0) {
-    if (first < 0) first = offset;
-    if (position < 0 && offset >= after) {
-      position = offset;
+  let match: RegExpExecArray | null;
+  while ((match = needle.exec(content)) !== null) {
+    if (first < 0) first = match.index;
+    last = match.index;
+    if (backward ? match.index < after : position < 0 && match.index >= after) {
+      position = match.index;
       index = count;
     }
     count++;
-    offset += needle.length;
   }
-  return { count, index, position: position < 0 ? first : position };
+  if (position >= 0) return { count, index, position };
+  if (backward && count) return { count, index: count - 1, position: last };
+  return { count, index: 0, position: first };
 }

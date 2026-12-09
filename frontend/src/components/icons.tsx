@@ -4,6 +4,9 @@ import {
   Bold as BoldNode,
   ChevronDown as ChevronDownNode,
   ChevronRight as ChevronRightNode,
+  ChevronUp as ChevronUpNode,
+  ChevronsDownUp as ChevronsDownUpNode,
+  ChevronsUpDown as ChevronsUpDownNode,
   Clock3 as Clock3Node,
   Code2 as Code2Node,
   Columns2 as Columns2Node,
@@ -13,6 +16,7 @@ import {
   Copy as CopyNode,
   Eye as EyeNode,
   Ellipsis as EllipsisNode,
+  ExternalLink as ExternalLinkNode,
   Files as FilesNode,
   FileText as FileTextNode,
   FolderOpen as FolderOpenNode,
@@ -90,6 +94,9 @@ export const ArrowLeft = icon(ArrowLeftNode);
 export const CalendarDays = icon(CalendarDaysNode);
 export const ChevronDown = icon(ChevronDownNode);
 export const ChevronRight = icon(ChevronRightNode);
+export const ChevronUp = icon(ChevronUpNode);
+export const ChevronsDownUp = icon(ChevronsDownUpNode);
+export const ChevronsUpDown = icon(ChevronsUpDownNode);
 export const Clock3 = icon(Clock3Node);
 export const Code2 = icon(Code2Node);
 export const Columns2 = icon(Columns2Node);
@@ -99,6 +106,7 @@ export const GripVertical = icon(GripVerticalNode);
 export const Copy = icon(CopyNode);
 export const Eye = icon(EyeNode);
 export const Ellipsis = icon(EllipsisNode);
+export const ExternalLink = icon(ExternalLinkNode);
 export const Files = icon(FilesNode);
 export const FileText = icon(FileTextNode);
 export const FilePlus2 = icon(FilePlus2Node);

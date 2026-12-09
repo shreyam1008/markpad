@@ -16,6 +16,16 @@ describe("large text processing", () => {
     expect(findText(text, "x", text.length)).toEqual({ count: 1_000_000, index: 0, position: 0 });
     expect(findText(text, "missing", 0)).toEqual({ count: 0, index: 0, position: -1 });
   });
+
+  test("find wraps backwards and uses the original Unicode and literal query offsets", () => {
+    const text = "İ [Day] 🪶 [day]";
+    expect(findText(text, "[day]", 0)).toEqual({ count: 2, index: 0, position: 2 });
+    expect(findText(text, "[Day]", 0, true)).toEqual({
+      count: 2,
+      index: 1,
+      position: text.lastIndexOf("[day]"),
+    });
+  });
   test("retains every byte and newline across blocks", () => {
     for (const text of ["", "a\r\nb\n", "x".repeat(100000), "a😀\r\n".repeat(100000)]) {
       const blocks = textBlocks(text);

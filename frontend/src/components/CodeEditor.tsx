@@ -12,12 +12,20 @@ import {
   HighlightStyle,
   StreamLanguage,
   bracketMatching,
+  ensureSyntaxTree,
+  foldGutter,
+  foldKeymap,
+  foldNodeProp,
+  foldedRanges,
   indentOnInput,
+  syntaxTree,
   syntaxHighlighting,
+  unfoldAll,
 } from "@codemirror/language";
 import { Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
 import {
   EditorView,
+  drawSelection,
   highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
@@ -25,9 +33,23 @@ import {
   placeholder,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { forwardRef, useEffect, useImperativeHandle, useRef, type CSSProperties } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 
 import { fileExtension } from "../workspace/documents";
+import {
+  collapseSourceSections,
+  goToSourceLine,
+  revealSourceRange,
+  type SourceRange,
+} from "../workspace/source-editor";
+import { FoldControls, LineJump } from "./SourceNavigation";
 
 /**
  * The small imperative surface shared with the legacy textarea editor.
@@ -36,6 +58,7 @@ import { fileExtension } from "../workspace/documents";
  */
 export interface EditorHandle {
   scrollTop: number;
+  readonly scrollTopForRestore?: number;
   readonly selectionStart: number;
   readonly selectionEnd: number;
   readonly clientHeight: number;
@@ -93,6 +116,13 @@ const languageLoaders: Record<string, LanguageLoader> = {
   json: streamLanguage(() =>
     import("@codemirror/legacy-modes/mode/javascript").then(({ json }) => json),
   ),
+  "json-document": () =>
+    import("@codemirror/lang-json").then(({ json }) => [
+      json(),
+      foldGutter(),
+      drawSelection(),
+      keymap.of(foldKeymap),
+    ]),
   yaml: streamLanguage(() => import("@codemirror/legacy-modes/mode/yaml").then(({ yaml }) => yaml)),
   xml: streamLanguage(() => import("@codemirror/legacy-modes/mode/xml").then(({ xml }) => xml)),
   css: streamLanguage(() => import("@codemirror/legacy-modes/mode/css").then(({ css }) => css)),
@@ -170,7 +200,11 @@ export function languageKeyForPath(path = ""): string {
   return extension;
 }
 
-const editorTheme = EditorView.theme({
+export function loadCodeLanguage(path: string): Promise<Extension> | undefined {
+  return loadLanguage(languageKeyForPath(path));
+}
+
+export const codeSurfaceTheme = EditorView.theme({
   "&": {
     backgroundColor: "var(--mp-editor)",
     color: "var(--mp-syntax-text)",
@@ -214,6 +248,16 @@ const editorTheme = EditorView.theme({
   ".cm-matchingBracket": {
     backgroundColor: "var(--mp-accent-soft)",
     outline: "1px solid var(--mp-selected-border)",
+  },
+  ".cm-foldGutter .cm-gutterElement": {
+    minWidth: "1.5em",
+    textAlign: "center",
+    cursor: "pointer",
+  },
+  ".cm-foldPlaceholder": {
+    color: "var(--mp-accent)",
+    backgroundColor: "var(--mp-hover)",
+    borderColor: "var(--mp-border)",
   },
   ".cm-placeholder": {
     color: "var(--mp-faint)",
@@ -272,7 +316,30 @@ const markpadHighlightStyle = HighlightStyle.define([
   { tag: tags.invalid, color: "var(--mp-syntax-deletion)", textDecoration: "underline wavy" },
 ]);
 
+export const codeSyntaxHighlighting = syntaxHighlighting(markpadHighlightStyle);
+
 const clamp = (value: number, max: number) => Math.max(0, Math.min(Math.trunc(value), max));
+
+function jsonSectionRanges(state: EditorState, tree: ReturnType<typeof syntaxTree>): SourceRange[] {
+  const container = tree.topNode.firstChild;
+  if (container?.name !== "Object" && container?.name !== "Array") return [];
+
+  const ranges: SourceRange[] = [];
+  let previousLine = 0;
+  for (let child = container.firstChild; child; child = child.nextSibling) {
+    const value = child.name === "Property" ? child.lastChild : child;
+    const range = value?.type.prop(foldNodeProp)?.(value, state);
+    if (!range) continue;
+    const line = state.doc.lineAt(range.from).number;
+    if (line === previousLine || range.to <= state.doc.line(line).to) continue;
+    ranges.push(range);
+    previousLine = line;
+  }
+  if (ranges.length) return ranges;
+
+  const root = container.type.prop(foldNodeProp)?.(container, state);
+  return root && root.to > state.doc.lineAt(root.from).to ? [root] : [];
+}
 
 export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   {
@@ -303,6 +370,10 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const onScrollRef = useRef(onScroll);
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onHistoryAvailabilityRef = useRef(onHistoryAvailability);
+  const isJSON = fileExtension(path) === "json";
+  const collapseFrame = useRef(0);
+  const [jsonReady, setJSONReady] = useState(false);
+  const [collapsing, setCollapsing] = useState(false);
 
   onChangeRef.current = onChange;
   onScrollRef.current = onScroll;
@@ -330,10 +401,10 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     const state = EditorState.create({
       doc: initialValue.current,
       extensions: [
-        language.current.of([]),
-        editorTheme,
-        syntaxHighlighting(markpadHighlightStyle),
+        codeSurfaceTheme,
+        codeSyntaxHighlighting,
         lineNumbers(),
+        language.current.of([]),
         highlightActiveLine(),
         highlightActiveLineGutter(),
         bracketMatching(),
@@ -393,15 +464,18 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     if (!currentView) return;
     const key = languageKeyForPath(path);
     const request = ++languageRequest.current;
+    setJSONReady(false);
+    setCollapsing(false);
     currentView.contentDOM.setAttribute("aria-label", `${key || "plain text"} editor`);
     currentView.dispatch({ effects: language.current.reconfigure([]) });
-    const loaded = loadLanguage(key);
-    if (!loaded) return;
-    void loaded.then((extension) => {
+    const loaded = loadLanguage(isJSON ? "json-document" : key);
+    void loaded?.then((extension) => {
       if (request !== languageRequest.current || view.current !== currentView) return;
       currentView.dispatch({ effects: language.current.reconfigure(extension) });
+      if (isJSON && Array.isArray(extension) && extension.length) setJSONReady(true);
     });
-  }, [path]);
+    return () => cancelAnimationFrame(collapseFrame.current);
+  }, [isJSON, path, readOnly]);
 
   useEffect(() => {
     host.current?.style.setProperty("--markpad-code-size", `${textSize}px`);
@@ -415,6 +489,19 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       },
       set scrollTop(value) {
         if (view.current) view.current.scrollDOM.scrollTop = Math.max(0, value);
+      },
+      get scrollTopForRestore() {
+        const currentView = view.current;
+        if (!currentView) return 0;
+        const top = currentView.scrollDOM.scrollTop;
+        if (!foldedRanges(currentView.state).size) return top;
+        // The next editor mount starts expanded. Store the reading position
+        // in source lines instead of pixels measured with sections hidden.
+        const padding = currentView.documentPadding.top;
+        if (top <= padding) return top;
+        const block = currentView.lineBlockAtHeight(top - padding);
+        const line = currentView.state.doc.lineAt(block.from).number;
+        return top - block.top + (line - 1) * currentView.defaultLineHeight;
       },
       get selectionStart() {
         return view.current?.state.selection.main.from ?? 0;
@@ -444,11 +531,10 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         });
       },
       revealSelection() {
-        const editor = view.current;
-        if (!editor) return;
-        editor.dispatch({
-          effects: EditorView.scrollIntoView(editor.state.selection.main, { y: "center" }),
-        });
+        const currentView = view.current;
+        if (!currentView) return;
+        const { from, to } = currentView.state.selection.main;
+        revealSourceRange(currentView, from, to);
       },
       undo() {
         const currentView = view.current;
@@ -462,16 +548,60 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     [],
   );
 
+  function collapseSections() {
+    const currentView = view.current;
+    if (!currentView || !jsonReady) return;
+    const { doc } = currentView.state;
+    function step() {
+      if (!currentView || view.current !== currentView || currentView.state.doc !== doc) {
+        setCollapsing(false);
+        return;
+      }
+      // The parser normally stops near the viewport. On explicit request,
+      // finish in short slices so large files can still respond to input.
+      const tree = ensureSyntaxTree(currentView.state, doc.length, 8);
+      if (!tree) {
+        collapseFrame.current = requestAnimationFrame(step);
+        return;
+      }
+      collapseSourceSections(currentView, jsonSectionRanges(currentView.state, tree));
+      setCollapsing(false);
+    }
+    setCollapsing(true);
+    collapseFrame.current = requestAnimationFrame(step);
+  }
+
   const key = languageKeyForPath(path);
   const style = { "--markpad-code-size": `${textSize}px` } as CSSProperties;
   return (
-    <div
-      ref={host}
-      id="editor"
-      className="code-editor-host w-full h-full"
-      data-language={key || "plain-text"}
-      aria-label={`${key || "plain text"} editor`}
-      style={style}
-    />
+    <>
+      {isJSON && (
+        <div className="source-rail">
+          <span className="source-rail-label">JSON source</span>
+          <FoldControls
+            disabled={!jsonReady}
+            collapsing={collapsing}
+            onCollapse={collapseSections}
+            onExpand={() => {
+              cancelAnimationFrame(collapseFrame.current);
+              setCollapsing(false);
+              if (view.current) unfoldAll(view.current);
+            }}
+          />
+          <output className="source-rail-space source-rail-label">
+            {collapsing ? "Finding sections…" : ""}
+          </output>
+          <LineJump onJump={(line) => view.current && goToSourceLine(view.current, line)} />
+        </div>
+      )}
+      <div
+        ref={host}
+        id="editor"
+        className="code-editor-host w-full h-full"
+        data-language={key || "plain-text"}
+        aria-label={`${key || "plain text"} editor`}
+        style={style}
+      />
+    </>
   );
 });

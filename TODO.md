@@ -1,5 +1,11 @@
 # TODO
 
+## 0.15.2 — Continuous large-file viewing
+
+- [x] Replace preview pages with continuous scrolling, whole-file find, and line jumps.
+- [x] Fold nested JSON in read-only previews and in the editor.
+- [x] Reduce preview memory by avoiding a JSON-encoded copy across the desktop bridge.
+
 ## 0.15.1 — Large files
 
 - [x] Preview and search large local text files.

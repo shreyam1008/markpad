@@ -27,7 +27,7 @@ type App struct {
 	sess           *session.Session
 	pendingFiles   []string
 	openFailures   []string
-	previewSources map[string]os.FileInfo
+	previewSources map[string]*textPreviewSource
 	// Wails calls can overlap with draft writes and single-instance handoffs.
 	contentMu     sync.Mutex
 	ready         bool
@@ -903,8 +903,15 @@ func (a *App) openPathLocked(path string) error {
 }
 
 func (a *App) openTextPreviewLocked(path string) error {
-	_, expected, err := readPreview(path, nil, 0, false)
+	file, info, err := openTextSource(path, nil)
 	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if _, err := readTextRows(file, info.Size(), nil, 0, 1); err != nil {
+		return err
+	}
+	if err := confirmTextSource(path, info); err != nil {
 		return err
 	}
 	doc := a.sess.AddFile(path, "")
@@ -912,9 +919,9 @@ func (a *App) openTextPreviewLocked(path string) error {
 	doc.ViewMode = "viewer"
 	doc.SourceState = nil
 	if a.previewSources == nil {
-		a.previewSources = make(map[string]os.FileInfo)
+		a.previewSources = make(map[string]*textPreviewSource)
 	}
-	a.previewSources[doc.ID] = expected
+	a.previewSources[doc.ID] = &textPreviewSource{info: info, revision: 1}
 	a.sess.AddRecent(path)
 	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
 	return nil

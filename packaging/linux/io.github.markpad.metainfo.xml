@@ -47,6 +47,7 @@
   </keywords>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.15.2" date="2026-12-09"><description><p>Scroll continuously through large text files, jump to a line, and fold nested JSON in previews and in the editor.</p></description></release>
     <release version="0.15.1" date="2026-12-08"><description><p>Open large text files quickly with a searchable preview and optional JSON indentation. Edit supported files up to 8 MiB.</p></description></release>
     <release version="0.15.0" date="2026-12-06"><description><p>Move to Wails 3, improve large Markdown preview and draft performance, and keep the existing notes, history, and preferences.</p></description></release>
     <release version="0.14.4" date="2026-09-18"><description><p>Show external edits to open files, preserve drafts and disk versions during reloads, and hand off verified Windows and Linux updates after a clean save.</p></description></release>
