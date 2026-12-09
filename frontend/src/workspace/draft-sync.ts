@@ -1,9 +1,9 @@
-export interface DraftState {
-  content: string;
+export interface DraftState<Content = string> {
+  content: Content;
   dirty: boolean;
 }
 
-// One acknowledged string reference, not a queue of full-document edit snapshots.
+// One acknowledged source value, not a queue of full-document edit snapshots.
 // Task metadata is encoded in the source and therefore participates in equality.
 class ValueSync<T> {
   private acknowledged: T | undefined;
@@ -66,12 +66,16 @@ class ValueSync<T> {
   }
 }
 
-export class DraftSync extends ValueSync<DraftState> {
-  constructor(initial: DraftState, write: (draft: DraftState) => Promise<void>) {
+export class DraftSync<Content = string> extends ValueSync<DraftState<Content>> {
+  constructor(
+    initial: DraftState<Content>,
+    write: (draft: DraftState<Content>) => Promise<void>,
+    sameContent: (left: Content, right: Content) => boolean = (left, right) => left === right,
+  ) {
     super(
       initial,
       write,
-      (left, right) => left?.content === right.content && left.dirty === right.dirty,
+      (left, right) => left?.dirty === right.dirty && sameContent(left.content, right.content),
     );
   }
 }

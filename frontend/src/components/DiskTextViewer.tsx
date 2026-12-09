@@ -1,6 +1,7 @@
 import {
   forwardRef,
   memo,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -11,6 +12,7 @@ import {
 
 import type { TextMatch, TextRow, TextRows } from "../../bindings/markpad/models";
 import { client } from "../workspace/client";
+import { sourceScrollTarget, type SourceScroll } from "../workspace/source-editor";
 
 const readAhead = 32;
 const renderMargin = 8;
@@ -30,6 +32,7 @@ export interface DiskTextHandle {
   visibleOffset(): number;
   visibleText(): string | undefined;
   goToRow(row: number): void;
+  scroll(action: SourceScroll): void;
   focus(): void;
 }
 
@@ -111,15 +114,18 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
   const through = Math.min(total, Math.ceil((logicalTop + height) / rowHeight));
   const firstRendered = Math.max(loaded.first, first - renderMargin);
   const lastRendered = Math.min(loaded.first + rows.length, through + renderMargin);
-  const requestStart = Math.max(0, Math.floor(first / readAhead) * readAhead - readAhead);
+  // Fetch on approach to a window edge. Align requests so small scrolls
+  // within one stride don't cancel the same pending read.
+  const requestStart = Math.max(0, Math.floor(first / readAhead) * readAhead - 2 * readAhead);
   const requestCount = Math.min(
     total - requestStart,
-    Math.ceil(height / rowHeight) + 3 * readAhead,
+    Math.ceil(height / rowHeight) + 5 * readAhead + 1,
   );
   const needsWindow =
     rowCount !== undefined &&
     requestCount > 0 &&
-    (loaded.first > requestStart || loaded.first + rows.length < requestStart + requestCount);
+    (loaded.first > Math.max(0, first - readAhead) ||
+      loaded.first + rows.length < Math.min(total, through + readAhead));
 
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -149,7 +155,7 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
 
     let topRow: number | undefined;
     if (previous && (previous.rowHeight !== rowHeight || previous.ratio !== ratio)) {
-      topRow = (element.scrollTop * previous.ratio) / previous.rowHeight;
+      topRow = (scrollTop * previous.ratio) / previous.rowHeight;
     }
     if (rowCount !== undefined && !restored.current) {
       topRow = initialPosition.current?.topRow ?? topRow;
@@ -163,7 +169,7 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
       element.scrollTop = Math.max(0, (topRow * rowHeight) / ratio);
       setScrollTop(element.scrollTop);
     }
-  }, [height, match, ratio, rowCount, rowHeight]);
+  }, [height, match, ratio, rowCount, rowHeight, scrollTop]);
 
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -245,6 +251,14 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
     },
     [onLeave],
   );
+  const scrollPage = useCallback(
+    (element: HTMLElement, action: SourceScroll) => {
+      const page = Math.max(1, Math.max(rowHeight, element.clientHeight - rowHeight) / ratio);
+      element.scrollTop = sourceScrollTarget(action, element.scrollTop, page, element.scrollHeight);
+    },
+    [ratio, rowHeight],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -263,9 +277,12 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
         element.scrollLeft = 0;
         element.focus();
       },
+      scroll(action) {
+        if (scroller.current) scrollPage(scroller.current, action);
+      },
       focus: () => scroller.current?.focus(),
     }),
-    [first, height, loaded.first, ratio, rowHeight, rows, through],
+    [first, height, loaded.first, ratio, rowHeight, rows, scrollPage, through],
   );
 
   const rendered =
@@ -286,19 +303,25 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
         tabIndex={0}
         style={
           {
-            fontSize: textSize,
+            "--markpad-text-size": `${textSize}px`,
             "--large-text-gutter": `${String(size).length + 2}ch`,
           } as CSSProperties
         }
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         onKeyDown={(event) => {
-          if (event.shiftKey || event.altKey) return;
+          if (event.shiftKey || event.altKey || event.defaultPrevented) return;
+          const pane = event.currentTarget;
           if (event.key === "Home" || event.key === "End") {
             event.preventDefault();
-            event.currentTarget.scrollTop = event.key === "Home" ? 0 : physicalHeight;
-          } else if (ratio !== 1 && (event.key === "PageDown" || event.key === "PageUp")) {
+            scrollPage(pane, event.key === "Home" ? "start" : "end");
+          } else if (event.ctrlKey || event.metaKey) {
+            return;
+          } else if (event.key === "PageDown" || event.key === "PageUp") {
             event.preventDefault();
-            event.currentTarget.scrollTop += ((event.key === "PageDown" ? 1 : -1) * height) / ratio;
+            scrollPage(pane, event.key === "PageDown" ? "page-down" : "page-up");
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            pane.scrollTop += (event.key === "ArrowDown" ? 1 : -1) * Math.max(1, rowHeight / ratio);
           }
         }}
       >

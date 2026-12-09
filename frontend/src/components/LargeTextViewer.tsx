@@ -4,7 +4,13 @@ import type { TextMatch } from "../../bindings/markpad/models";
 import { writeClipboard } from "../preview/clipboard";
 import { client } from "../workspace/client";
 import { formatBytes } from "../workspace/documents";
-import type { TextFold, TextPreviewData } from "../workspace/text-preview";
+import { markdownSyntaxNotice } from "../workspace/source-editor";
+import type {
+  TextFold,
+  TextPreviewCache,
+  TextPreviewData,
+  TextPreviewLayout,
+} from "../workspace/text-preview";
 import type { NoteInfo, SessionState } from "../workspace/types";
 import {
   BufferedTextViewer,
@@ -14,15 +20,15 @@ import {
 import { DiskTextViewer, type DiskPosition, type DiskTextHandle } from "./DiskTextViewer";
 import { FindBar } from "./FindBar";
 import { Code2, Copy, ExternalLink, Pencil, RefreshCw } from "./icons";
-import { FoldControls, LineJump } from "./SourceNavigation";
+import { FoldControls, LineJump, SourceReadingControls } from "./SourceNavigation";
 
-type Layout = "auto" | "source" | "indent";
 type Operation = "open" | "find" | "edit" | "copy" | "jump";
 const noFolds: readonly TextFold[] = [];
 
 export interface TextPreviewMemory {
-  layout: Layout;
+  layout: TextPreviewLayout;
   revision: number;
+  cacheKey?: string;
   buffers: Partial<Record<"source" | "indent", BufferedPosition>>;
   disk?: DiskPosition;
 }
@@ -30,23 +36,27 @@ export interface TextPreviewMemory {
 interface Props {
   note: NoteInfo;
   memory: RefObject<Map<string, TextPreviewMemory>>;
+  cache: TextPreviewCache;
   textSize: number;
   findOpen: boolean;
   onCloseFind(): void;
   onDocument(session: SessionState, status: string): Promise<void>;
   onStats(stats: string): void;
   onStatus(status: string): void;
+  onTextZoom(direction: number): void;
 }
 
 export function LargeTextViewer({
   note,
   memory,
+  cache,
   textSize,
   findOpen,
   onCloseFind,
   onDocument,
   onStats,
   onStatus,
+  onTextZoom,
 }: Props) {
   const { id, path } = note;
   const [opened, setOpened] = useState<{ preview: TextPreviewData; saved: TextPreviewMemory }>();
@@ -63,14 +73,18 @@ export function LargeTextViewer({
   const disk = useRef<DiskTextHandle>(null);
   const lastMatch = useRef<{ offset: number; end: number }>(undefined);
   const buffered = preview?.document != null;
+  const markdownLimited = preview?.markdownLimited;
   const folds = preview?.folds ?? noFolds;
   const layout = preview?.indented ? "indent" : "source";
   const revision = preview?.revision;
+  const cacheKey = preview?.cacheKey;
   const editLimitNotice =
     preview && preview.size > preview.editLimit
       ? `Editing is available up to ${preview.editLimit / 1024 ** 2} MiB.`
       : "";
-  const notice = [preview?.notice, editLimitNotice].filter(Boolean).join(" ");
+  const notice = [preview?.notice, editLimitNotice, markdownLimited && markdownSyntaxNotice]
+    .filter(Boolean)
+    .join(" ");
 
   const start = useCallback((operation: Operation) => {
     request.current?.active.abort();
@@ -88,18 +102,29 @@ export function LargeTextViewer({
   }, []);
 
   const read = useCallback(
-    async (mode: Layout, refresh = false) => {
+    async (mode: TextPreviewLayout, refresh = false) => {
       const active = start("open");
+      if (refresh) cache.delete(id);
       try {
-        const result = await client.textPreview(id, mode, refresh, active.signal);
+        const result = await client.textPreview(
+          id,
+          mode,
+          refresh,
+          active.signal,
+          cache.get(id, mode),
+        );
         if (active.signal.aborted) return;
         const prior = memory.current.get(id);
+        const sameSource =
+          prior?.revision === result.revision && prior.cacheKey === result.cacheKey;
         const saved: TextPreviewMemory = {
           layout: mode === "indent" && !result.indented ? "source" : mode,
           revision: result.revision,
-          buffers: prior?.revision === result.revision ? prior.buffers : {},
-          disk: prior?.revision === result.revision ? prior.disk : undefined,
+          cacheKey: result.cacheKey,
+          buffers: sameSource ? prior.buffers : {},
+          disk: sameSource ? prior.disk : undefined,
         };
+        cache.remember(id, mode, result);
         memory.current.set(id, saved);
         setOpened({ preview: result, saved });
         setWindowError("");
@@ -108,12 +133,15 @@ export function LargeTextViewer({
         setFindInfo("");
         lastMatch.current = undefined;
       } catch (error) {
-        if (!active.signal.aborted) setError(String(error));
+        if (!active.signal.aborted) {
+          cache.delete(id);
+          setError(String(error));
+        }
       } finally {
         finish(active);
       }
     },
-    [finish, id, memory, start],
+    [cache, finish, id, memory, start],
   );
 
   useEffect(() => {
@@ -157,19 +185,19 @@ export function LargeTextViewer({
   const rememberBuffer = useCallback(
     (position: BufferedPosition) => {
       const entry = memory.current.get(id);
-      if (entry && entry.revision === revision) {
+      if (entry && entry.revision === revision && entry.cacheKey === cacheKey) {
         memory.current.set(id, { ...entry, buffers: { ...entry.buffers, [layout]: position } });
       }
     },
-    [id, layout, memory, revision],
+    [cacheKey, id, layout, memory, revision],
   );
   const rememberDisk = useCallback(
     (position: DiskPosition) => {
       const entry = memory.current.get(id);
-      if (entry && entry.revision === revision)
+      if (entry && entry.revision === revision && entry.cacheKey === cacheKey)
         memory.current.set(id, { ...entry, disk: position });
     },
-    [id, memory, revision],
+    [cacheKey, id, memory, revision],
   );
 
   function cancelFind() {
@@ -383,10 +411,11 @@ export function LargeTextViewer({
       <div id="viewer-container" className="large-text-display preview-pane">
         {preview?.document && (
           <BufferedTextViewer
-            key={`${revision}-${layout}`}
+            key={`${revision}-${layout}-${cacheKey}`}
             ref={buffer}
             content={preview.document}
             folds={folds}
+            plain={markdownLimited}
             path={path}
             textSize={textSize}
             position={saved?.buffers[layout]}
@@ -395,7 +424,7 @@ export function LargeTextViewer({
         )}
         {preview?.firstRows && (
           <DiskTextViewer
-            key={`${revision}-disk`}
+            key={`${revision}-disk-${cacheKey}`}
             ref={disk}
             id={id}
             revision={preview.revision}
@@ -415,6 +444,12 @@ export function LargeTextViewer({
           <output className="large-text-indexing">Indexing lines…</output>
         )}
       </div>
+      <SourceReadingControls
+        textSize={textSize}
+        onTextZoom={onTextZoom}
+        onScroll={(action) => (buffer.current ?? disk.current)?.scroll(action)}
+        disabled={!buffered && rowCount === undefined}
+      />
     </div>
   );
 }

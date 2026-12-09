@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { decodeTextPreview } from "../src/workspace/text-preview";
+import { TextPreviewCache, decodeTextPreview } from "../src/workspace/text-preview";
 
 function previewResponse(source: string, missingBytes = 0) {
   const header = JSON.stringify({ buffered: true, revision: 3, notice: "Résumé" });
@@ -36,4 +36,21 @@ test("preview decode explains an incomplete response or a native open error", as
   await expect(
     decodeTextPreview(new Response("file changed on disk; refresh the preview\n", { status: 400 })),
   ).rejects.toThrow("file changed on disk; refresh the preview");
+});
+
+test("preview reuse keeps the latest layouts within a shared budget", async () => {
+  const preview = await decodeTextPreview(previewResponse("line\n"));
+  const cache = new TextPreviewCache(2400);
+  cache.remember("first", "auto", preview);
+  cache.remember("second", "auto", preview);
+  cache.remember("first", "source", preview);
+  cache.remember("third", "auto", preview);
+  expect(cache.get("second", "auto")).toBeUndefined();
+  expect(cache.get("first", "auto")).toBeUndefined();
+  expect(cache.get("first", "source")).toBe(preview);
+  expect(cache.get("third", "auto")).toBe(preview);
+  cache.retain(new Set(["third"]));
+  expect(cache.get("first", "source")).toBeUndefined();
+  cache.remember("third", "auto", { ...preview, document: null });
+  expect(cache.get("third", "auto")).toBeUndefined();
 });

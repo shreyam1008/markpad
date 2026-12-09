@@ -53,6 +53,7 @@ import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar } from "./components/Sidebar";
 import {
   applyPreferencesToDocument,
+  DEFAULT_PREFERENCES,
   initialPreferences,
   savePreferences,
   subscribeSystemTheme,
@@ -76,6 +77,7 @@ import {
 } from "./workspace/documents";
 import { initialWorkspaceState, workspaceReducer } from "./workspace/state";
 import { TASK_BOARD_TEMPLATE } from "./workspace/tasks";
+import { TextPreviewCache } from "./workspace/text-preview";
 import type {
   DraftFormat,
   FileInfo,
@@ -199,6 +201,14 @@ function ModalLayer({
     title = "Changelog";
     body = (
       <div className="space-y-3">
+        <section>
+          <h3 className="font-bold">0.15.3 · Faster source reading</h3>
+          <p>
+            Use wider source scrollbars, page and file-end controls, and text zoom that keeps your
+            place. Fold common source formats offline and use Markdown’s read-only Source view.
+            Recently used previews switch faster when their contents are unchanged.
+          </p>
+        </section>
         <section>
           <h3 className="font-bold">0.15.2 · Continuous large-file viewing</h3>
           <p>
@@ -410,6 +420,8 @@ function ModalLayer({
 function App() {
   const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState);
   const previewMemory = useRef(new Map<string, TextPreviewMemory>());
+  const [previewCache] = useState(() => new TextPreviewCache());
+  const [sourceScrollPositions] = useState(() => new Map<string, number>());
   useEffect(() => {
     const open = new Set(
       state.session.notes.filter((note) => note.previewOnly).map((note) => note.id),
@@ -417,7 +429,12 @@ function App() {
     for (const id of previewMemory.current.keys()) {
       if (!open.has(id)) previewMemory.current.delete(id);
     }
-  }, [state.session.notes]);
+    previewCache.retain(open);
+    const allOpen = new Set(state.session.notes.map((note) => note.id));
+    for (const id of sourceScrollPositions.keys()) {
+      if (!allOpen.has(id)) sourceScrollPositions.delete(id);
+    }
+  }, [previewCache, sourceScrollPositions, state.session.notes]);
   const [startupError, setStartupError] = useState("");
   const [openError, setOpenError] = useState("");
   const [activeDirty, setActiveDirty] = useState(false);
@@ -655,6 +672,7 @@ function App() {
     (mode: ViewMode) => {
       if (!active || !availableViews(fileType(active.path, active.kind), active).includes(mode))
         return;
+      workspace.current?.rememberReadingPosition();
       dispatch({ type: "view", mode });
       void client.setView(active.id, mode);
     },
@@ -766,7 +784,7 @@ function App() {
       setPreferences((current) => {
         const next =
           direction === 0
-            ? 14
+            ? DEFAULT_PREFERENCES.textSize
             : Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, current.textSize + direction));
         const updated = { ...current, textSize: next };
         setStatus(`Text size: ${next}px`);
@@ -775,6 +793,45 @@ function App() {
     },
     [setStatus],
   );
+
+  useEffect(() => {
+    let delta = 0;
+    const wheel = (event: WheelEvent) => {
+      if (
+        (!event.ctrlKey && !event.metaKey) ||
+        !(event.target instanceof Element) ||
+        !event.target.closest("#content-area, .large-text-display")
+      )
+        return;
+      event.preventDefault();
+      delta += event.deltaY * (event.deltaMode === 0 ? 1 : 30);
+      if (Math.abs(delta) < 30) return;
+      adjustTextZoom(delta < 0 ? 1 : -1);
+      delta = 0;
+    };
+    const down = (event: KeyboardEvent) => {
+      if (event.key === "Control" || event.key === "Meta") {
+        window.addEventListener("wheel", wheel, { passive: false });
+      }
+    };
+    const stop = () => {
+      window.removeEventListener("wheel", wheel);
+      delta = 0;
+    };
+    const up = (event: KeyboardEvent) => {
+      if (!event.ctrlKey && !event.metaKey) stop();
+    };
+    // Keep ordinary scrolling off the non-passive path.
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("blur", stop);
+    return () => {
+      stop();
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("blur", stop);
+    };
+  }, [adjustTextZoom]);
 
   const restoreHistory = useCallback(
     async (timestamp: string) => {
@@ -1274,21 +1331,23 @@ function App() {
                     ? SquarePen
                     : mode === "split"
                       ? Columns2
-                      : active?.taskBoard
-                        ? Kanban
-                        : Eye;
+                      : mode === "source"
+                        ? Code2
+                        : active?.taskBoard
+                          ? Kanban
+                          : Eye;
+                const label =
+                  active?.taskBoard && mode === "viewer" ? "Tasks" : viewLabel(activeType, mode);
                 return (
                   <button
                     key={mode}
                     className={`view-btn ${state.viewMode === mode ? "active" : ""}`}
+                    aria-label={label}
+                    aria-pressed={state.viewMode === mode}
                     onClick={() => chooseView(mode)}
                   >
                     <Icon className="h-3.5 w-3.5" />
-                    <span>
-                      {active?.taskBoard && mode === "viewer"
-                        ? "Tasks"
-                        : viewLabel(activeType, mode)}
-                    </span>
+                    <span>{label}</span>
                   </button>
                 );
               })}
@@ -1366,15 +1425,17 @@ function App() {
           <div className="document-stage relative flex-1 flex overflow-hidden">
             {active?.previewOnly ? (
               <LargeTextViewer
-                key={active.id}
+                key={`${active.id}:${active.path}`}
                 note={active}
                 memory={previewMemory}
+                cache={previewCache}
                 textSize={preferences.textSize}
                 findOpen={findOpen}
                 onCloseFind={() => setFindOpen(false)}
                 onDocument={loadDocument}
                 onStats={setStats}
                 onStatus={setStatus}
+                onTextZoom={adjustTextZoom}
               />
             ) : (
               <DocumentWorkspace
@@ -1382,6 +1443,7 @@ function App() {
                 ref={workspace}
                 note={activeDocument}
                 initialContent={state.content}
+                sourceScrollPositions={sourceScrollPositions}
                 viewMode={state.viewMode}
                 textSize={preferences.textSize}
                 smartQuotes={preferences.smartQuotes}

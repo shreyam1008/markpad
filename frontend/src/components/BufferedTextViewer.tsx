@@ -9,22 +9,25 @@ import {
 } from "@codemirror/language";
 import { Compartment, EditorState, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
-import {
-  forwardRef,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  type CSSProperties,
-} from "react";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from "react";
 
 import {
   collapseSourceSections,
   goToSourceLine,
+  resizeSourceText,
   revealSourceRange,
+  scrollSourceView,
+  sourceReadingKeymap,
   type SourceRange,
+  type SourceScroll,
 } from "../workspace/source-editor";
 import type { TextFold } from "../workspace/text-preview";
-import { codeSurfaceTheme, codeSyntaxHighlighting, loadCodeLanguage } from "./CodeEditor";
+import {
+  codeSurfaceTheme,
+  codeSyntaxHighlighting,
+  languageHasSourceFolds,
+  loadCodeLanguage,
+} from "./CodeEditor";
 
 export interface BufferedPosition {
   top: number;
@@ -41,6 +44,7 @@ export interface BufferedTextHandle {
     backward: boolean,
   ): { offset: number; end: number; line: number } | undefined;
   goToLine(line: number): void;
+  scroll(action: SourceScroll): void;
   collapseSections(): void;
   expandAll(): void;
   focus(): void;
@@ -50,6 +54,7 @@ interface Props {
   content: Text;
   path: string;
   folds: readonly TextFold[];
+  plain?: boolean;
   textSize: number;
   position?: BufferedPosition;
   onLeave(position: BufferedPosition): void;
@@ -85,7 +90,7 @@ const previewTheme = EditorView.theme({
 });
 
 export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function BufferedTextViewer(
-  { content, path, folds, textSize, position, onLeave },
+  { content, path, folds, plain = false, textSize, position, onLeave },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -95,9 +100,14 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
   leave.current = onLeave;
 
   useLayoutEffect(() => {
+    resizeSourceText(host.current, editor.current, textSize);
+  }, [textSize]);
+
+  useLayoutEffect(() => {
     if (!host.current) return;
     const language = new Compartment();
     const rangesByLine = new Map(folds.map((range) => [range.line, range]));
+    const folding = folds.length > 0 || (!plain && languageHasSourceFolds(path));
     const saved = initialPosition.current;
     const clamp = (pos: number) => Math.min(pos, content.length);
     const state = EditorState.create({
@@ -119,10 +129,11 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
           "aria-readonly": "true",
           "aria-multiline": "true",
         }),
-        keymap.of(folds.length ? [...defaultKeymap, ...foldKeymap] : defaultKeymap),
+        keymap.of(sourceReadingKeymap),
+        keymap.of(folding ? [...defaultKeymap, ...foldKeymap] : defaultKeymap),
+        ...(folding ? [foldGutter()] : []),
         ...(folds.length
           ? [
-              foldGutter(),
               foldService.of(
                 (state, start) => rangesByLine.get(state.doc.lineAt(start).number) ?? null,
               ),
@@ -132,9 +143,10 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
     });
     const view = new EditorView({ state, parent: host.current });
     editor.current = view;
-    const loaded = loadCodeLanguage(path);
+    const loaded = plain ? undefined : loadCodeLanguage(path);
     void loaded?.then((extension) => {
-      if (editor.current === view) view.dispatch({ effects: language.reconfigure(extension) });
+      if (extension && editor.current === view)
+        view.dispatch({ effects: language.reconfigure(extension) });
     });
     let frame = 0;
     if (saved) {
@@ -162,11 +174,7 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
       editor.current = null;
       view.destroy();
     };
-  }, [content, folds, path]);
-
-  useLayoutEffect(() => {
-    editor.current?.requestMeasure();
-  }, [textSize]);
+  }, [content, folds, path, plain]);
 
   useImperativeHandle(
     ref,
@@ -189,6 +197,9 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
       goToLine(line) {
         if (editor.current) goToSourceLine(editor.current, line);
       },
+      scroll(action) {
+        if (editor.current) scrollSourceView(editor.current, action);
+      },
       collapseSections() {
         const view = editor.current;
         if (!view) return;
@@ -205,12 +216,5 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
     [folds],
   );
 
-  return (
-    <div
-      ref={host}
-      id="viewer"
-      className="large-text-buffer"
-      style={{ "--markpad-code-size": `${textSize}px` } as CSSProperties}
-    />
-  );
+  return <div ref={host} id="viewer" className="large-text-buffer" />;
 });

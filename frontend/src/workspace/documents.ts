@@ -119,7 +119,7 @@ export function isReadOnly(type: FileType): boolean {
 export function availableViews(type: FileType, note?: NoteInfo): ViewMode[] {
   if (note?.previewOnly || isReadOnly(type)) return ["viewer"];
   if (note?.largeEditor) return ["markdown"];
-  if (type === "md") return ["markdown", "split", "viewer"];
+  if (type === "md") return ["markdown", "split", "viewer", "source"];
   return ["markdown", "viewer"];
 }
 
@@ -135,6 +135,7 @@ export function defaultView(note?: NoteInfo): ViewMode {
 export function viewLabel(type: FileType, mode: ViewMode): string {
   if (mode === "markdown") return "Editor";
   if (mode === "split") return "Split";
+  if (mode === "source") return "Source";
   if (type === "md") return "Preview";
   if (type === "code") return "Code View";
   return "Viewer";
@@ -200,8 +201,9 @@ export function editorStats(content: string, note?: NoteInfo) {
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KiB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
+  return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 }
 
 export function imageMime(path: string): string {

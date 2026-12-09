@@ -1,3 +1,4 @@
+import { Text } from "@codemirror/state";
 import {
   forwardRef,
   useCallback,
@@ -40,7 +41,9 @@ import type {
 import { CodeEditor, type EditorHandle } from "./CodeEditor";
 import { ExternalChangeBanner } from "./ExternalChangeBanner";
 import { FindBar } from "./FindBar";
+import { Copy } from "./icons";
 import { SaveConflictDialog } from "./SaveConflictDialog";
+import { LineJump, SourceReadingControls } from "./SourceNavigation";
 import { TaskDocument } from "./TaskDocument";
 import { TextViewer } from "./TextViewer";
 
@@ -94,8 +97,16 @@ interface EditState {
   at: number;
 }
 
+type EditorSource = string | Text;
+
+function sameSource(left: EditorSource, right: EditorSource) {
+  if (left === right) return true;
+  return typeof left !== "string" && typeof right !== "string" && left.eq(right);
+}
+
 export interface DocumentWorkspaceHandle {
   flush(): Promise<void>;
+  rememberReadingPosition(): void;
   save(): Promise<boolean>;
   saveAs(): Promise<boolean>;
   revert(): Promise<void>;
@@ -110,6 +121,7 @@ export interface DocumentWorkspaceHandle {
 interface Props {
   note?: NoteInfo;
   initialContent: string;
+  sourceScrollPositions?: Map<string, number>;
   viewMode: ViewMode;
   textSize: number;
   smartQuotes: boolean;
@@ -393,6 +405,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     {
       note,
       initialContent,
+      sourceScrollPositions,
       viewMode,
       textSize,
       smartQuotes,
@@ -411,9 +424,14 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     },
     ref,
   ) {
-    const [content, setContent] = useState(initialContent);
-    const deferredContent = useDeferredValue(note?.largeEditor ? "" : content);
-    const [previewContent, setPreviewContent] = useState(initialContent);
+    // Promoted files have no rendered preview pane. Keep the editor's immutable
+    // line tree and serialize it only for a draft write, save, or explicit read.
+    const [source, setSource] = useState<EditorSource>(() =>
+      note?.largeEditor ? Text.of(initialContent.split("\n")) : initialContent,
+    );
+    const content = typeof source === "string" ? source : "";
+    const deferredContent = useDeferredValue(content);
+    const [previewContent, setPreviewContent] = useState(content);
     const [findQuery, setFindQuery] = useState("");
     const [findInfo, setFindInfo] = useState("");
     const [split, setSplit] = useState(50);
@@ -430,23 +448,33 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     const [externalChangeError, setExternalChangeError] = useState("");
     const externalChangeKey = useRef("");
     const editor = useRef<EditorHandle | null>(null);
+    const sourceReader = useRef<EditorHandle | null>(null);
     const viewer = useRef<HTMLDivElement>(null);
+    const previewRestore = useRef<{ top: number; cancel(): void }>(undefined);
     const area = useRef<HTMLDivElement>(null);
-    const committed = useRef(initialContent);
+    const committed = useRef(source);
     const committedDirty = useRef(note?.dirty ?? false);
     const initialDocument = useRef({
       dirty: note?.dirty ?? false,
       cursor: note?.cursor ?? 0,
       scrollTop: note?.scrollTop ?? 0,
-      viewTop: note?.viewTop ?? 0,
     });
-    const contentRef = useRef(initialContent);
+    const readingPosition = useRef({
+      editor: note?.scrollTop ?? 0,
+      viewer: note?.viewTop ?? 0,
+      cursor: note?.cursor ?? 0,
+    });
+    const sourceRef = useRef(source);
     const dirtyRef = useRef(note?.dirty ?? false);
     const [draftSync] = useState(
       () =>
-        new DraftSync({ content: initialContent, dirty: note?.dirty ?? false }, async (draft) => {
-          if (note?.id) await client.updateDraft(note.id, draft.content, draft.dirty);
-        }),
+        new DraftSync(
+          { content: source, dirty: note?.dirty ?? false },
+          async (draft) => {
+            if (note?.id) await client.updateDraft(note.id, draft.content.toString(), draft.dirty);
+          },
+          sameSource,
+        ),
     );
     const mounted = useRef(true);
     const [positionSync] = useState(
@@ -469,7 +497,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     const readTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const history = useRef<EditState[]>([
       {
-        content: initialContent,
+        content,
         start: note?.cursor ?? 0,
         end: note?.cursor ?? 0,
         at: 0,
@@ -486,17 +514,19 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         (type === "text" && (!note?.path || extension === "txt")));
     const readOnly = isReadOnly(type);
     const readDraft = useCallback(
-      () => ({ content: contentRef.current, dirty: dirtyRef.current }),
+      () => ({ content: sourceRef.current, dirty: dirtyRef.current }),
       [],
     );
-    const readPosition = useCallback(
-      () => ({
-        editor: editor.current?.scrollTopForRestore ?? editor.current?.scrollTop ?? 0,
-        viewer: viewer.current?.scrollTop ?? 0,
-        cursor: editor.current?.selectionStart ?? 0,
-      }),
-      [],
-    );
+    const readPosition = useCallback(() => {
+      const previous = readingPosition.current;
+      const position = {
+        editor: editor.current?.scrollTopForRestore ?? editor.current?.scrollTop ?? previous.editor,
+        viewer: previewRestore.current?.top ?? viewer.current?.scrollTop ?? previous.viewer,
+        cursor: editor.current?.selectionStart ?? previous.cursor,
+      };
+      readingPosition.current = position;
+      return position;
+    }, []);
 
     useEffect(() => {
       mounted.current = true;
@@ -569,10 +599,47 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           const cursor = Math.min(initial.cursor, initialContent.length);
           editor.current.setSelectionRange(cursor, cursor);
         }
-        if (viewer.current) viewer.current.scrollTop = initial.viewTop;
       });
       return () => cancelAnimationFrame(frame);
     }, [initialContent.length, onDirty, updateHistoryButtons]);
+
+    const noteId = note?.id;
+    useEffect(() => {
+      if (sourceReader.current && noteId) {
+        sourceReader.current.restoreScrollTop?.(sourceScrollPositions?.get(noteId) ?? 0);
+      }
+      const pane = viewer.current;
+      if (!pane) return;
+      const top = readingPosition.current.viewer;
+      pane.scrollTop = top;
+      const content = pane.firstElementChild;
+      if (!content || pane.scrollTop >= top - 1 || typeof ResizeObserver === "undefined") return;
+
+      // An image can expand this pane after the initial scroll was clamped.
+      // Retain the saved offset until it fits or the reader takes over.
+      const input = new AbortController();
+      const observer = new ResizeObserver(() => {
+        pane.scrollTop = top;
+        if (pane.scrollTop >= top - 1) cancel();
+      });
+      function cancel() {
+        observer.disconnect();
+        input.abort();
+        previewRestore.current = undefined;
+      }
+      previewRestore.current = { top, cancel };
+      observer.observe(content);
+      const options = { signal: input.signal, passive: true };
+      pane.addEventListener("wheel", cancel, options);
+      pane.addEventListener("pointerdown", cancel, options);
+      pane.addEventListener("keydown", cancel, options);
+      return cancel;
+    }, [noteId, sourceScrollPositions, viewMode]);
+
+    const saveSourcePosition = useCallback(() => {
+      const top = sourceReader.current?.scrollTopForRestore;
+      if (noteId && top !== undefined) sourceScrollPositions?.set(noteId, top);
+    }, [noteId, sourceScrollPositions]);
 
     useEffect(() => {
       if (note?.largeEditor) {
@@ -595,40 +662,6 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       previewTimer.current = setTimeout(() => setPreviewContent(content), PREVIEW_DELAY);
       return () => clearTimeout(previewTimer.current);
     }, [content, note?.largeEditor]);
-
-    useEffect(() => {
-      const target = area.current;
-      if (!target) return;
-      let capture = false;
-      let delta = 0;
-      const wheel = (event: WheelEvent) => {
-        if (!event.ctrlKey && !event.metaKey) return;
-        event.preventDefault();
-        delta += event.deltaY;
-        if (Math.abs(delta) < 30) return;
-        onTextZoom(delta < 0 ? 1 : -1);
-        delta = 0;
-      };
-      const down = (event: KeyboardEvent) => {
-        if ((event.key === "Control" || event.key === "Meta") && !capture) {
-          target.addEventListener("wheel", wheel, { passive: false });
-          capture = true;
-        }
-      };
-      const up = (event: KeyboardEvent) => {
-        if ((event.key === "Control" || event.key === "Meta") && capture) {
-          target.removeEventListener("wheel", wheel);
-          capture = false;
-        }
-      };
-      window.addEventListener("keydown", down, true);
-      window.addEventListener("keyup", up, true);
-      return () => {
-        target.removeEventListener("wheel", wheel);
-        window.removeEventListener("keydown", down, true);
-        window.removeEventListener("keyup", up, true);
-      };
-    }, [onTextZoom]);
 
     useEffect(() => {
       const copy = (event: ClipboardEvent | KeyboardEvent) => {
@@ -679,6 +712,10 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
 
     const scrollPane = useCallback(
       (side: "editor" | "viewer") => {
+        if (side === "viewer" && viewer.current) {
+          if (previewRestore.current) return;
+          readingPosition.current.viewer = viewer.current.scrollTop;
+        }
         savePosition();
         const source = side === "editor" ? editor.current : viewer.current;
         const target = side === "editor" ? viewer.current : editor.current;
@@ -688,16 +725,17 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         if (expected !== undefined && Math.abs(source.scrollTop - expected) < 2) return;
         const next = pairedScrollTop(source, target);
         if (Math.abs(target.scrollTop - next) < 1) return;
+        if (side === "editor") previewRestore.current?.cancel();
         expectedScroll.current[side === "editor" ? "viewer" : "editor"] = next;
         target.scrollTop = next;
       },
       [savePosition, syncScroll, viewMode],
     );
 
-    const noteId = note?.id;
     const flush = useCallback(async () => {
       clearTimeout(draftTimer.current);
       clearTimeout(readTimer.current);
+      saveSourcePosition();
       try {
         if (noteId && !readOnly) {
           await draftSync.flush(readDraft);
@@ -710,7 +748,16 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         if (mounted.current) onStatus(`Could not preserve document state: ${String(error)}`);
         throw error;
       }
-    }, [draftSync, noteId, onStatus, positionSync, readDraft, readOnly, readPosition]);
+    }, [
+      draftSync,
+      noteId,
+      onStatus,
+      positionSync,
+      readDraft,
+      readOnly,
+      readPosition,
+      saveSourcePosition,
+    ]);
 
     const record = useCallback(
       (value: string, start: number, end: number) => {
@@ -759,15 +806,15 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     }, [draftSync, note, onDirty, onSession, onStatus, readDraft]);
 
     const changeContent = useCallback(
-      (value: string, start?: number, end?: number) => {
+      (value: EditorSource, start?: number, end?: number) => {
         if (readOnly) return;
-        setContent(value);
-        contentRef.current = value;
-        const dirty = committedDirty.current || value !== committed.current;
+        setSource(value);
+        sourceRef.current = value;
+        const dirty = committedDirty.current || !sameSource(value, committed.current);
         const wasDirty = dirtyRef.current;
         dirtyRef.current = dirty;
         onDirty(dirty);
-        if (!useCodeEditor) {
+        if (!useCodeEditor && typeof value === "string") {
           record(
             value,
             start ?? editor.current?.selectionStart ?? 0,
@@ -797,8 +844,8 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         if (next < 0 || next >= history.current.length) return;
         historyIndex.current = next;
         const state = history.current[next];
-        setContent(state.content);
-        contentRef.current = state.content;
+        setSource(state.content);
+        sourceRef.current = state.content;
         const dirty = committedDirty.current || state.content !== committed.current;
         dirtyRef.current = dirty;
         onDirty(dirty);
@@ -819,7 +866,9 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         if (!input) return;
         const start = input.selectionStart;
         const end = input.selectionEnd;
-        const selection = contentRef.current.slice(start, end);
+        const current = sourceRef.current;
+        const selection =
+          typeof current === "string" ? current.slice(start, end) : current.sliceString(start, end);
         let inserted = "";
         let cursor = 0;
         const wrap = (before: string, fallback: string, after: string) => {
@@ -887,7 +936,10 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           default:
             return;
         }
-        const value = contentRef.current.slice(0, start) + inserted + contentRef.current.slice(end);
+        const value =
+          typeof current === "string"
+            ? current.slice(0, start) + inserted + current.slice(end)
+            : current.replace(start, end, Text.of(inserted.split("\n")));
         changeContent(value, start + cursor, start + cursor);
         requestAnimationFrame(() => {
           if (!editor.current) return;
@@ -899,13 +951,20 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     );
 
     const findNext = useCallback((query: string, backward = false, refine = false) => {
-      const input = editor.current;
+      const input = sourceReader.current ?? editor.current;
       if (!input || !query) {
         setFindInfo("");
         return { index: 0, count: 0 };
       }
       const from = backward || refine ? input.selectionStart : input.selectionEnd;
-      const match = findText(contentRef.current, query, from, backward);
+      const text = sourceRef.current.toString();
+      // CodeMirror positions are based on single LF separators.
+      const match = findText(
+        sourceReader.current ? text.replace(/\r\n?/g, "\n") : text,
+        query,
+        from,
+        backward,
+      );
       if (!match.count) {
         setFindInfo("No matches");
         return { index: 0, count: 0 };
@@ -921,12 +980,12 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     }, []);
 
     const acceptSavedSession = useCallback(
-      (session: SessionState, savedContent: string, status = "Saved") => {
+      (session: SessionState, savedContent: EditorSource, status = "Saved") => {
         const active = session.notes.find((item) => item.id === session.activeId);
         if (active?.dirty) return false;
         committed.current = savedContent;
         committedDirty.current = false;
-        dirtyRef.current = contentRef.current !== savedContent;
+        dirtyRef.current = !sameSource(sourceRef.current, savedContent);
         onSession(session);
         onDirty(dirtyRef.current);
         onStatus(dirtyRef.current ? `${status} · newer edits remain unsaved` : status);
@@ -946,7 +1005,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       setExternalChangeBusy(true);
       setExternalChangeError("");
       try {
-        const savedContent = contentRef.current;
+        const savedContent = sourceRef.current.toString();
         const session = await draftSync.mutate(() => client.reloadSource(savedContent, noteId));
         setExternalChange(undefined);
         setExternalChangeHidden(false);
@@ -966,8 +1025,10 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         if (readOnly || !noteId) return false;
         onStatus(overwrite ? "Overwriting changed file…" : "Saving…");
         try {
-          const savedContent = contentRef.current;
-          const result = await draftSync.mutate(() => client.save(savedContent, overwrite, noteId));
+          const savedContent = sourceRef.current;
+          const result = await draftSync.mutate(() =>
+            client.save(savedContent.toString(), overwrite, noteId),
+          );
           if (result.conflict) {
             onSession(result.session);
             setSaveConflict(result.conflict);
@@ -989,8 +1050,10 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       if (readOnly || !noteId) return false;
       onStatus("Save As…");
       try {
-        const savedContent = contentRef.current;
-        const session = await draftSync.mutate(() => client.saveAs(savedContent, noteId));
+        const savedContent = sourceRef.current;
+        const session = await draftSync.mutate(() =>
+          client.saveAs(savedContent.toString(), noteId),
+        );
         const active = session.notes.find((item) => item.id === session.activeId);
         if (active?.dirty) {
           onStatus("Save As cancelled");
@@ -1009,9 +1072,11 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         setSaveConflictBusy(resolution);
         setSaveConflictError("");
         try {
-          const savedContent = contentRef.current;
+          const savedContent = sourceRef.current;
           if (resolution === "copy") {
-            const session = await draftSync.mutate(() => client.saveAs(savedContent, noteId));
+            const session = await draftSync.mutate(() =>
+              client.saveAs(savedContent.toString(), noteId),
+            );
             const active = session.notes.find((item) => item.id === session.activeId);
             if (active?.dirty) {
               onStatus("Save a Copy cancelled · your draft is still open");
@@ -1021,7 +1086,9 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
             return;
           }
           if (resolution === "reload") {
-            const session = await draftSync.mutate(() => client.reloadSource(savedContent, noteId));
+            const session = await draftSync.mutate(() =>
+              client.reloadSource(savedContent.toString(), noteId),
+            );
             setSaveConflict(undefined);
             await onDocument(
               session,
@@ -1029,7 +1096,9 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
             );
             return;
           }
-          const result = await draftSync.mutate(() => client.save(savedContent, true, noteId));
+          const result = await draftSync.mutate(() =>
+            client.save(savedContent.toString(), true, noteId),
+          );
           if (result.conflict) {
             setSaveConflict(result.conflict);
             onSession(result.session);
@@ -1059,19 +1128,27 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       ref,
       () => ({
         flush,
+        rememberReadingPosition() {
+          // Capture the panes before a mode switch can unmount them.
+          readPosition();
+          saveSourcePosition();
+          savePosition();
+        },
         save: () => saveCurrent(),
         saveAs: saveAsCurrent,
         async revert() {
           clearTimeout(draftTimer.current);
-          setContent(committed.current);
-          contentRef.current = committed.current;
+          setSource(committed.current);
+          sourceRef.current = committed.current;
           dirtyRef.current = committedDirty.current;
           onDirty(committedDirty.current);
           const revertedContent = committed.current;
           const revertedDirty = committedDirty.current;
           if (note) {
             onSession(
-              await draftSync.mutate(() => client.revert(note.id, revertedContent, revertedDirty)),
+              await draftSync.mutate(() =>
+                client.revert(note.id, revertedContent.toString(), revertedDirty),
+              ),
             );
             onDirty(dirtyRef.current);
           }
@@ -1083,11 +1160,17 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         format,
         findNext,
         goToLine(line: number) {
-          const input = editor.current;
+          const input = editor.current ?? sourceReader.current;
           if (!input) return;
+          if (input.goToLine) {
+            input.goToLine(line + 1);
+            return;
+          }
+          const current = sourceRef.current;
           let position = 0;
+          if (typeof current !== "string") return;
           for (let index = 0; index < line; index++) {
-            const newline = contentRef.current.indexOf("\n", position);
+            const newline = current.indexOf("\n", position);
             if (newline < 0) break;
             position = newline + 1;
           }
@@ -1097,7 +1180,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
             revealWrappedTextareaPosition(input, position);
           } else input.revealSelection?.();
         },
-        getContent: () => contentRef.current,
+        getContent: () => sourceRef.current.toString(),
       }),
       [
         draftSync,
@@ -1108,8 +1191,11 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         onDirty,
         onSession,
         onStatus,
+        readPosition,
         saveAsCurrent,
         saveCurrent,
+        savePosition,
+        saveSourcePosition,
         scheduleDraft,
         stepHistory,
       ],
@@ -1117,6 +1203,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
 
     const showEditor = viewMode === "markdown" || viewMode === "split";
     const showViewer = viewMode === "viewer" || viewMode === "split";
+    const showSource = viewMode === "source" && type === "md" && !note?.largeEditor;
 
     return (
       <>
@@ -1136,11 +1223,11 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
               <span>Scroll either pane to follow the same reading progress.</span>
             </div>
           )}
-          {findOpen && !(type === "md" && isTaskDocument(content) && viewMode !== "markdown") && (
+          {findOpen && !(showViewer && type === "md" && isTaskDocument(content)) && (
             <FindBar
               query={findQuery}
               status={findInfo}
-              disabled={!showEditor}
+              disabled={!showEditor && !showSource}
               onChange={(query) => {
                 setFindQuery(query);
                 findNext(query, false, true);
@@ -1148,7 +1235,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
               onFind={(backward) => findNext(findQuery, backward)}
               onClose={() => {
                 onCloseFind();
-                editor.current?.focus();
+                (editor.current ?? sourceReader.current)?.focus();
               }}
             />
           )}
@@ -1177,7 +1264,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                 {useCodeEditor ? (
                   <CodeEditor
                     ref={editor}
-                    value={content}
+                    value={source}
                     path={note?.path || note?.title || ""}
                     textSize={textSize}
                     readOnly={readOnly}
@@ -1237,9 +1324,9 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                         event.preventDefault();
                         const input = event.currentTarget;
                         const value =
-                          contentRef.current.slice(0, input.selectionStart) +
+                          input.value.slice(0, input.selectionStart) +
                           "    " +
-                          contentRef.current.slice(input.selectionEnd);
+                          input.value.slice(input.selectionEnd);
                         const cursor = input.selectionStart + 4;
                         changeContent(value, cursor, cursor);
                         requestAnimationFrame(() => input.setSelectionRange(cursor, cursor));
@@ -1249,7 +1336,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                         return;
                       const input = event.currentTarget;
                       const position = input.selectionStart;
-                      const value = contentRef.current;
+                      const value = input.value;
                       const lineStart = value.lastIndexOf("\n", position - 1) + 1;
                       const line = value.slice(lineStart, position);
                       const empty = /^(\s*)(?:[-*]|\d+\.|- \[[ x]\])\s$/.exec(line);
@@ -1268,6 +1355,13 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                       changeContent(next, cursor, cursor);
                       requestAnimationFrame(() => input.setSelectionRange(cursor, cursor));
                     }}
+                  />
+                )}
+                {note?.largeEditor && (
+                  <SourceReadingControls
+                    textSize={textSize}
+                    onTextZoom={onTextZoom}
+                    onScroll={(action) => editor.current?.scrollSource?.(action)}
                   />
                 )}
               </div>
@@ -1318,6 +1412,46 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                   <Viewer key={themeKey} note={note} content={previewContent} textSize={textSize} />
                 )}
               </section>
+            )}
+            {showSource && (
+              <div className="large-text-viewer">
+                <div className="source-rail">
+                  <span className="source-rail-label source-rail-space">
+                    Markdown source · Read-only
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Copy Markdown source"
+                    aria-label="Copy Markdown source"
+                    disabled={!content}
+                    onClick={() =>
+                      void writeClipboard(content).then(
+                        () => onStatus("Copied Markdown source"),
+                        () => onStatus("Could not copy Markdown source. Please try again."),
+                      )
+                    }
+                  >
+                    <Copy />
+                  </button>
+                  <LineJump onJump={(line) => sourceReader.current?.goToLine?.(line)} />
+                </div>
+                <div id="viewer-container" className="preview-pane large-text-display flex-col">
+                  <CodeEditor
+                    ref={sourceReader}
+                    value={content}
+                    path={note?.path || "note.md"}
+                    textSize={textSize}
+                    readOnly
+                    onScroll={saveSourcePosition}
+                  />
+                </div>
+                <SourceReadingControls
+                  textSize={textSize}
+                  onTextZoom={onTextZoom}
+                  onScroll={(action) => sourceReader.current?.scrollSource?.(action)}
+                />
+              </div>
             )}
           </div>
         </div>

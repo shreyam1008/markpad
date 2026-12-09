@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,8 @@ const (
 	maxEditableLines     = 150_000
 	maxTextQueryBytes    = 1024
 	maxPreviewBuffer     = 16 << 20
+	maxMarkdownBlock     = 8 << 10 // UTF-16 units; matches source-editor.ts.
+	maxMarkdownLine      = 2 << 10
 )
 
 type textPreviewSource struct {
@@ -32,15 +35,18 @@ type textPreviewSource struct {
 }
 
 type TextPreview struct {
-	Buffered  bool       `json:"buffered"`
-	FirstRows *TextRows  `json:"firstRows"`
-	Folds     []TextFold `json:"folds"`
-	CanIndent bool       `json:"canIndent"`
-	Indented  bool       `json:"indented"`
-	Notice    string     `json:"notice,omitempty"`
-	Revision  int        `json:"revision"`
-	Size      int64      `json:"size"`
-	EditLimit int64      `json:"editLimit"`
+	Buffered        bool       `json:"buffered"`
+	FirstRows       *TextRows  `json:"firstRows"`
+	Folds           []TextFold `json:"folds"`
+	CanIndent       bool       `json:"canIndent"`
+	Indented        bool       `json:"indented"`
+	Notice          string     `json:"notice,omitempty"`
+	Revision        int        `json:"revision"`
+	Size            int64      `json:"size"`
+	EditLimit       int64      `json:"editLimit"`
+	CacheKey        string     `json:"cacheKey,omitempty"`
+	MarkdownLimited bool       `json:"markdownLimited,omitempty"`
+	unchanged       bool
 }
 
 type TextMatch struct {
@@ -50,7 +56,7 @@ type TextMatch struct {
 	Line   int64 `json:"line"`
 }
 
-func (a *App) prepareTextPreview(ctx context.Context, id, layout string, refresh bool) (TextPreview, []byte, error) {
+func (a *App) prepareTextPreview(ctx context.Context, id, layout string, refresh bool, cachedKey string) (TextPreview, []byte, error) {
 	if layout != "auto" && layout != "source" && layout != "indent" {
 		return TextPreview{}, nil, fmt.Errorf("unknown text preview layout")
 	}
@@ -69,19 +75,36 @@ func (a *App) prepareTextPreview(ctx context.Context, id, layout string, refresh
 	defer file.Close()
 
 	preview := TextPreview{Revision: source.revision, Size: info.Size(), EditLimit: maxEditableFileSize}
+	var replacement *textPreviewSource
+	if refresh {
+		preview.Revision++
+		replacement = &textPreviewSource{info: info, revision: preview.Revision}
+	}
 	isJSON := strings.EqualFold(filepath.Ext(path), ".json")
 	var body []byte
 	if preview.Size <= maxPreviewBuffer {
+		if !refresh && reusableTextPreview(file, preview.Size, source.revision, cachedKey) {
+			if err := a.completeTextRead(ctx, id, source, file, info, nil); err != nil {
+				return TextPreview{}, nil, err
+			}
+			return TextPreview{unchanged: true}, nil, nil
+		}
 		data, err := readPreviewBuffer(file, preview.Size)
 		if err != nil {
 			return TextPreview{}, nil, err
 		}
+		digest := sha256.Sum256(data)
+		preview.CacheKey = previewCacheKey(preview.Revision, digest[:])
 		data = normalizePreviewLines(data)
 		if isJSON {
 			data = prepareJSONPreview(data, layout, &preview)
 		}
 		if validateEditableShape(data) == nil {
 			preview.Buffered = true
+			switch strings.ToLower(filepath.Ext(path)) {
+			case ".md", ".markdown", ".mdx":
+				preview.MarkdownLimited = !markdownPreviewBlocksFit(data)
+			}
 			body = data
 		}
 	}
@@ -95,15 +118,49 @@ func (a *App) prepareTextPreview(ctx context.Context, id, layout string, refresh
 			preview.Notice = "JSON folding and indentation are unavailable for this file size or line length."
 		}
 	}
-	var replacement *textPreviewSource
-	if refresh {
-		preview.Revision++
-		replacement = &textPreviewSource{info: info, revision: preview.Revision}
-	}
 	if err := a.completeTextRead(ctx, id, source, file, info, replacement); err != nil {
 		return TextPreview{}, nil, err
 	}
 	return preview, body, nil
+}
+
+func markdownPreviewBlocksFit(data []byte) bool {
+	units := 0
+	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
+		if len(bytes.Trim(line, " \t")) == 0 {
+			units = 0
+			continue
+		}
+		lineUnits := 0
+		for _, char := range line {
+			if utf8.RuneStart(char) {
+				lineUnits++
+				if char >= 0xf0 {
+					lineUnits++
+				}
+			}
+		}
+		units += lineUnits + 1
+		if lineUnits > maxMarkdownLine || units > maxMarkdownBlock {
+			return false
+		}
+	}
+	return true
+}
+
+func previewCacheKey(revision int, digest []byte) string {
+	return fmt.Sprintf("%d:%x", revision, digest)
+}
+
+func reusableTextPreview(file io.ReaderAt, size int64, revision int, key string) bool {
+	if !strings.HasPrefix(key, strconv.Itoa(revision)+":") {
+		return false
+	}
+	// An in-place write can preserve size and mtime. Hash the bounded source
+	// without building a second preview buffer or parsing/transferring it.
+	hash := sha256.New()
+	count, err := io.Copy(hash, io.NewSectionReader(file, 0, size))
+	return err == nil && count == size && key == previewCacheKey(revision, hash.Sum(nil))
 }
 
 const textPreviewAssetPath = "/__quillpane/text-preview"
@@ -125,9 +182,13 @@ func (a *App) textPreviewMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		query := r.URL.Query()
-		preview, data, err := a.prepareTextPreview(r.Context(), query.Get("id"), query.Get("layout"), query.Get("refresh") == "1")
+		preview, data, err := a.prepareTextPreview(r.Context(), query.Get("id"), query.Get("layout"), query.Get("refresh") == "1", query.Get("cachedKey"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if preview.unchanged {
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		writeTextPreview(w, preview, data)

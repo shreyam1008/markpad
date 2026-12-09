@@ -35,6 +35,7 @@ export function HelpContent({
   const links = [
     ["Quillpane website", WEBSITE_URL],
     ["Project on GitHub", SOURCE_URL],
+    ["Performance benchmarks", `${SOURCE_URL}/blob/main/docs/performance-source-editor-2026-12.md`],
     ["Report an issue", `${SOURCE_URL}/issues`],
     ["Shreyam on GitHub", "https://github.com/shreyam1008"],
     ["Shreyam’s website", "https://shreyam1008.com.np/"],
@@ -78,6 +79,25 @@ export function HelpContent({
         <p>
           Select text in Preview to copy it. Switch off Sync scroll when you want to read each Split
           pane independently.
+        </p>
+      </section>
+      <section className="help-section">
+        <h3>Large-file performance</h3>
+        <p>
+          Large-file previews and Markdown Source have a wider scrollbar, page and file-end buttons,
+          and text zoom. Click the text size to reset it or use Ctrl/Cmd + scroll to zoom while
+          keeping your place.
+        </p>
+        <p>
+          <strong>Released in v0.15.2:</strong> One 5.06 MiB JSON file (8,701 lines) showed its
+          first content in 926 ms from a fresh app launch.
+        </p>
+        <p>
+          <strong>v0.15.2 → v0.15.3:</strong> Indexing one 128 MiB log (3.05 million lines) took 88
+          to 50 ms. Warm switches between two 3 MiB JSON files took 49.5 to 41 ms. In an eight-tab
+          set (seven files of about 2.3 MiB each and a 9 KiB note), cycling all tabs took 42 to 47.5
+          ms and used 10.1 MiB more settled memory. Measurements are offline Linux/WebKitGTK
+          medians.
         </p>
       </section>
       <footer className="help-section help-footer">

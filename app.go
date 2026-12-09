@@ -453,7 +453,7 @@ func (a *App) SetActive(id string) error {
 }
 
 func (a *App) SetViewMode(id string, mode string) {
-	if mode != "markdown" && mode != "split" && mode != "viewer" {
+	if mode != "markdown" && mode != "split" && mode != "viewer" && mode != "source" {
 		return
 	}
 	a.contentMu.Lock()
@@ -791,6 +791,12 @@ func (a *App) RenameNote(id string, name string) (SessionState, error) {
 		replaceSessionPath(a.sess, newPath, oldPath, oldTitle)
 		doc.Path, doc.Title, doc.Format = oldPath, oldTitle, oldFormat
 		return a.sessionStateLocked(), err
+	}
+	if source := a.previewSources[id]; source != nil && !strings.EqualFold(filepath.Ext(oldPath), filepath.Ext(newPath)) {
+		// A different extension can change the formatted preview and its offsets.
+		replacement := &textPreviewSource{info: source.info, revision: source.revision + 1}
+		replacement.index.Store(source.index.Load())
+		a.previewSources[id] = replacement
 	}
 	a.refreshWindowTitle()
 	return a.sessionStateLocked(), nil

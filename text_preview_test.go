@@ -53,12 +53,63 @@ func TestPreviewAssetServesMetadataAndRawUTF8(t *testing.T) {
 	if string(body) != want {
 		t.Fatal("the raw payload changed bytes other than display line endings")
 	}
+
+	try := func(query string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, url+query, nil)
+		req.Header.Set("X-Quillpane-Preview", "1")
+		recorder := httptest.NewRecorder()
+		asset.ServeHTTP(recorder, req)
+		if recorder.Code != status {
+			t.Fatalf("preview request %s: got status %d, want %d", query, recorder.Code, status)
+		}
+		return recorder
+	}
+	cached := "&cachedKey=" + info.CacheKey
+	if try(cached, http.StatusNoContent).Body.Len() != 0 {
+		t.Fatal("a validated preview must not resend its payload")
+	}
+	stat, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewritten := strings.Replace(source, "end", "new", 1)
+	if err := os.WriteFile(path, []byte(rewritten), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, stat.ModTime(), stat.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	changed := try(cached, http.StatusOK)
+	changedHeader, changedBody, ok := bytes.Cut(changed.Body.Bytes(), []byte{'\n'})
+	var updated TextPreview
+	if !ok || json.Unmarshal(changedHeader, &updated) != nil || updated.CacheKey == info.CacheKey ||
+		!bytes.HasSuffix(changedBody, []byte("new\n")) {
+		t.Fatal("a rewrite with the same metadata must return new source")
+	}
+	try("&cachedKey="+updated.CacheKey, http.StatusNoContent)
+	if _, err := app.RenameNote(state.ActiveID, "renamed.txt"); err != nil {
+		t.Fatal(err)
+	}
+	afterRename := try("&cachedKey="+updated.CacheKey, http.StatusOK)
+	renamedHeader, _, _ := bytes.Cut(afterRename.Body.Bytes(), []byte{'\n'})
+	if err := json.Unmarshal(renamedHeader, &updated); err != nil {
+		t.Fatal(err)
+	}
+	path = filepath.Join(filepath.Dir(path), "renamed.txt")
+	if err := os.WriteFile(path, []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	current := "&cachedKey=" + updated.CacheKey
+	try(current, http.StatusBadRequest)
+	try(current+"&refresh=1", http.StatusOK)
+	try(current, http.StatusOK)
 }
 
 func TestTextWindowsPreserveAllBytes(t *testing.T) {
 	t.Parallel()
 	content := strings.Repeat("a", textRowBytes-1) + "🪶" +
-		strings.Repeat("b", textRowBytes-5) + "\r\n" + strings.Repeat("row\r\nnext\r\nlast\r", 900) + "end"
+		strings.Repeat("b", textRowBytes-5) + "\r\n" + strings.Repeat("row\nnext\r\nlast\r", 900) + "end"
 	source := strings.NewReader(content)
 	size := int64(len(content))
 	index, err := buildTextRowIndex(t.Context(), source, size)
@@ -95,6 +146,24 @@ func TestTextWindowsPreserveAllBytes(t *testing.T) {
 	}
 }
 
+func TestMarkdownPreviewBlockBudgetCountsUTF16(t *testing.T) {
+	t.Parallel()
+	line := strings.Repeat("🪶", 1_000) + "\n"
+	block := strings.Repeat(line, 4)
+	if !markdownPreviewBlocksFit([]byte(block)) {
+		t.Fatal("the budget must use UTF-16 units, not UTF-8 bytes")
+	}
+	if markdownPreviewBlocksFit([]byte(block + block)) {
+		t.Fatal("short lines can still form an oversized Markdown block")
+	}
+	if !markdownPreviewBlocksFit([]byte(block + " \t\n" + block)) {
+		t.Fatal("a blank Markdown line must separate blocks")
+	}
+	if markdownPreviewBlocksFit([]byte("text" + strings.Repeat(" ", 60_000) + "end")) {
+		t.Fatal("a long nonblank line must not reach the inline parser")
+	}
+}
+
 func TestLargeTextFindAndRefreshBeyondEditableLimit(t *testing.T) {
 	t.Parallel()
 	app := newDocumentTestApp(t)
@@ -110,7 +179,7 @@ func TestLargeTextFindAndRefreshBeyondEditableLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	preview, _, err := app.prepareTextPreview(ctx, state.ActiveID, "auto", false)
+	preview, _, err := app.prepareTextPreview(ctx, state.ActiveID, "auto", false, "")
 	if err != nil || preview.Buffered || preview.FirstRows == nil {
 		t.Fatalf("expected a disk-backed first view: %v", err)
 	}
@@ -157,7 +226,7 @@ func TestLargeTextFindAndRefreshBeyondEditableLimit(t *testing.T) {
 	if _, err := app.ReadTextRows(ctx, state.ActiveID, preview.Revision, 0, 8); !errors.Is(err, errTextChanged) {
 		t.Fatalf("a changed file was read without refreshing: %v", err)
 	}
-	refreshed, body, err := app.prepareTextPreview(ctx, state.ActiveID, "auto", true)
+	refreshed, body, err := app.prepareTextPreview(ctx, state.ActiveID, "auto", true, "")
 	if err != nil || !refreshed.Buffered || string(body) != "refreshed\n" {
 		t.Fatalf("could not refresh changed file: %v", err)
 	}

@@ -1,5 +1,8 @@
 # Large local text files
 
+See [source highlighting, folding, and tab switching](performance-source-editor-2026-12.md)
+for the follow-up experiments on reuse and common language grammars.
+
 ## From pages to a continuous source view
 
 Version 0.15.1 read quickly in small, byte-exact pages, but the boundaries

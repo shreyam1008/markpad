@@ -4,11 +4,19 @@ Rendering regression tests use `happy-dom` as a development-only DOM,
 never an application import. This permits offline tests of the real sanitizer
 and complete text/tree preservation; string mocks do not cover those behaviors.
 Its contribution to embedded JavaScript is zero. Native layout/memory checks
-remain separate. No new production rendering dependency is introduced.
+remain separate.
 
 Quillpane uses Go, Wails and the OS WebView. Go embeds only the generated production frontend. The owner removed the old Linux 16 MiB and Windows 16.1 MiB hard ceilings on 2026-09-12; sizes must still be measured and reported. No browser engine, Node, Bun, development dependency tree or source maps belong in release artifacts.
 
 See [task planning and calendar](docs/tasks-release-design-2026-09.md) for earlier sizes, and the [badge/shared-renderer follow-up](docs/performance-followup-2026-09.md) for large-code measurements.
+
+## Quillpane 0.15.3, 2026-12-09
+
+The stripped local Linux amd64 build is **19,174,560 B**, up 73,760 B from
+the local 0.15.2 build. The entry is **1,468,214 B** of JavaScript
+(+67,839 B) and **170,889 B** of CSS (+1,374 B). The deferred diagram script
+is still 5,606,737 B. The new syntax grammars are embedded in the same
+offline entry. See [startup, tab switching, disk indexing, and memory measurements](docs/performance-source-editor-2026-12.md#release-verification-runs).
 
 ## Quillpane 0.15.2, 2026-12-09
 

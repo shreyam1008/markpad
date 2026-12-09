@@ -1,5 +1,11 @@
 # TODO
 
+## 0.15.3 — Faster source reading
+
+- [x] Cache recently used buffered previews and validate the original bytes before reuse.
+- [x] Highlight and fold common source formats offline, including a Markdown Source view.
+- [x] Add wider scrollbars, page and file-end controls, and text zoom that keeps the reading position.
+
 ## 0.15.2 — Continuous large-file viewing
 
 - [x] Replace preview pages with continuous scrolling, whole-file find, and line jumps.

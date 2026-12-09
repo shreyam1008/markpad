@@ -662,7 +662,7 @@ func normalizeDocument(doc *Document) {
 		doc.Format = formatFromPath(doc.Path)
 	}
 	switch doc.ViewMode {
-	case "", "markdown", "split", "viewer":
+	case "", "markdown", "split", "viewer", "source":
 	default:
 		doc.ViewMode = ""
 	}

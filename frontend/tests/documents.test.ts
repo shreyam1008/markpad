@@ -64,7 +64,7 @@ describe("document rules", () => {
   });
 
   test("only markdown supports split", () => {
-    expect(availableViews("md")).toEqual(["markdown", "split", "viewer"]);
+    expect(availableViews("md")).toEqual(["markdown", "split", "viewer", "source"]);
     expect(availableViews("code")).toEqual(["markdown", "viewer"]);
     expect(availableViews("pdf")).toEqual(["viewer"]);
   });
@@ -73,6 +73,10 @@ describe("document rules", () => {
     expect(defaultView(note())).toBe("markdown");
     expect(defaultView(note({ path: "/tmp/note.md" }))).toBe("viewer");
     expect(defaultView(note({ path: "/tmp/note.md", viewMode: "split" }))).toBe("split");
+    expect(defaultView(note({ path: "/tmp/note.md", viewMode: "source" }))).toBe("source");
+    expect(defaultView(note({ path: "/tmp/note.md", viewMode: "source", largeEditor: true }))).toBe(
+      "markdown",
+    );
   });
 
   test("extracts markdown outline positions", () => {

@@ -1,5 +1,7 @@
 import {
+  ArrowDownToLine as ArrowDownToLineNode,
   ArrowLeft as ArrowLeftNode,
+  ArrowUpToLine as ArrowUpToLineNode,
   CalendarDays as CalendarDaysNode,
   Bold as BoldNode,
   ChevronDown as ChevronDownNode,
@@ -90,7 +92,9 @@ function icon(nodes: IconNode) {
 }
 
 export const Bold = icon(BoldNode);
+export const ArrowDownToLine = icon(ArrowDownToLineNode);
 export const ArrowLeft = icon(ArrowLeftNode);
+export const ArrowUpToLine = icon(ArrowUpToLineNode);
 export const CalendarDays = icon(CalendarDaysNode);
 export const ChevronDown = icon(ChevronDownNode);
 export const ChevronRight = icon(ChevronRightNode);

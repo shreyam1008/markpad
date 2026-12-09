@@ -1,4 +1,4 @@
-import { defaultView } from "./documents";
+import { availableViews, defaultView, fileType } from "./documents";
 import type { SessionState, ViewMode } from "./types";
 
 export interface WorkspaceState {
@@ -58,12 +58,14 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
         viewMode: defaultView(active(action.session)),
       };
     case "session": {
-      const supported = active(action.session);
+      const note = active(action.session);
+      const keepView =
+        note?.id === state.session.activeId &&
+        availableViews(fileType(note.path, note.kind), note).includes(state.viewMode);
       return {
         ...state,
         session: action.session,
-        viewMode:
-          supported?.id === state.session.activeId ? state.viewMode : defaultView(supported),
+        viewMode: keepView ? state.viewMode : defaultView(note),
       };
     }
     case "view":
