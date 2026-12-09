@@ -5,10 +5,10 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: APT repository for markpad
-Date: Wed, 09 Dec 2026 05:09:56 +0000
+Date: Wed, 09 Dec 2026 05:13:49 +0000
 MD5Sum:
  2c65b5c9d52a53e21024ae608ac8e7b4              467 main/binary-amd64/Packages
- 5b585ec928855a6707d41ccf029cb2cc              365 main/binary-amd64/Packages.gz
+ 7f1d8ad0bdfc40d3d79ea84f3e00b538              356 main/binary-amd64/Packages.gz
 SHA256:
  a3c4f1182aab662b33fc533d32ac752d9fc24ee2227fa509f3d72a245287ee17              467 main/binary-amd64/Packages
- d604165d55a2cb56784d04086e725ea4c6823fc63b50184c151c459265f8dc1a              365 main/binary-amd64/Packages.gz
+ ecffb13d7c90fd1d0444b0f46d2f98d94ec7b16248a56e8ab62e68ac51321796              356 main/binary-amd64/Packages.gz
