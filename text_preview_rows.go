@@ -216,7 +216,17 @@ func scanTextRows(file io.ReaderAt, size, start int64) *bufio.Scanner {
 // Pathologically long lines are continued as separate visual rows. Cuts never
 // split a valid UTF-8 rune or CRLF; each row retains the original source bytes.
 func splitTextRow(data []byte, atEOF bool) (int, []byte, error) {
-	if i := bytes.IndexAny(data[:min(len(data), textRowBytes)], "\r\n"); i >= 0 {
+	prefix := data[:min(len(data), textRowBytes)]
+	i := bytes.IndexByte(prefix, '\n')
+	if i >= 0 {
+		prefix = prefix[:i]
+	}
+	// Look for a CR only before the first LF. IndexByte can scan full machine
+	// words, and this keeps the second search short for ordinary LF lines.
+	if cr := bytes.IndexByte(prefix, '\r'); cr >= 0 {
+		i = cr
+	}
+	if i >= 0 {
 		end := i + 1
 		if data[i] == '\r' {
 			if end == len(data) && !atEOF {

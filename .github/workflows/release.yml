@@ -236,9 +236,9 @@ jobs:
           body: |
             ## What's new in ${{ github.ref_name }}
 
-            - Scroll continuously through large text files, jump to a line, and find the next or previous match.
-            - Fold nested JSON in previews and in the editor. Indenting a preview leaves the original file untouched.
-            - Buffered previews avoid an extra copy of the file. Editing remains opt-in for supported UTF-8 files up to 8 MiB.
+            - Read large files with a wider scrollbar, page and file-end buttons, and text zoom that keeps your place.
+            - Highlight and fold JSON, JSONC, Markdown, YAML, TOML, JavaScript, and TypeScript offline. Markdown notes have a separate read-only Source view.
+            - Switch faster between recently used previews with a bounded cache that checks the original bytes. [See the measurements](https://quillpane.shreyam1008.com.np/#performance).
 
             ## Install
 

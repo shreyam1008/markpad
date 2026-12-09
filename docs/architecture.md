@@ -76,6 +76,50 @@ ATX headings. Documents with potential fences, HTML or reference links stay
 on the whole-document parser. Both paths use the same renderer, sanitization
 and preview containment.
 
+## Large text and source editing
+
+In v0.15.2, Go owns preview file reads, revision checks, and sparse byte-to-row
+indexing. Wails' local asset handler sends a small JSON header followed by raw
+UTF-8 preview text, which the frontend decodes in chunks into a CodeMirror
+`Text` buffer. CodeMirror lays out the viewport. Buffers are limited to 16 MiB,
+64 KiB per line, and 150,000 lines. Larger layouts use bounded disk windows
+while preserving continuous scrolling, line jumps, and whole-file search.
+Strict JSON previews use validated Go fold ranges and display-only indentation.
+Buffered **Copy original** reads from the source into the native clipboard;
+disk-backed previews can copy the viewport. See the
+[v0.15.2 large-file measurements](performance-large-files-2026-12.md#reducing-copies-in-0152).
+
+Starting in **v0.15.3**, Go checks file identity, size,
+modification time, and revision, then streams a SHA-256 digest over the original
+bytes on a buffered cache lookup. On a match, the frontend reuses its
+CodeMirror buffer without a new preview body. The window shares an estimated
+16 MiB budget for retained layouts, one per file; the least recently used
+entries are evicted first. The estimate accounts for displayed text, lines,
+and fold metadata.
+
+The disk-backed reader paints the initial rows while Go builds the index.
+Scrolling requests another overlapping window as the viewport nears the
+edge of the current one. The reader keeps its logical line position when
+zoom changes its row height, even when the scrollbar represents millions
+of rows on a limited-height track. Buffered and editable sources re-anchor
+through CodeMirror's scroll snapshot.
+
+Local incremental grammars provide syntax highlighting and folding for JSONC,
+Markdown, YAML, TOML, JavaScript, and TypeScript in eligible buffered previews
+and source editors. Strict JSON uses its tokenizer and Go ranges in previews
+and the incremental JSON grammar in editors. Ordinary Markdown has a separate
+read-only **Source** view with its own in-session reading position. Source falls
+back to plain text when nonblank lines or blocks exceed the parser budget
+(2,048 or 8,192 UTF-16 code units, respectively). All parsing runs offline.
+
+Large-file editing remains opt-in for eligible UTF-8 text with LF endings up
+to 8 MiB and within the line limits. The promoted editor retains immutable
+CodeMirror `Text` across edits and serializes it for recovery drafts, saves,
+or explicit reads. Existing draft ordering, history, and save conflict checks
+still go through Go. The [source editor report](performance-source-editor-2026-12.md)
+records the scanner and parser experiments, rejected approaches, and paired
+startup, switching, and memory measurements.
+
 ## Data flow
 
 Opt-in Markdown task files use pure source-offset transforms in `workspace/tasks.ts`

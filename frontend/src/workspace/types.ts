@@ -10,7 +10,7 @@ import type {
 export type { HistoryEntry } from "../../bindings/markpad/internal/session/models";
 export type { RecentInfo, SaveConflictInfo, UpdateInfo } from "../../bindings/markpad/models";
 
-export type ViewMode = "markdown" | "split" | "viewer";
+export type ViewMode = "markdown" | "split" | "viewer" | "source";
 export type DraftFormat = "md" | "txt" | "json" | "yaml";
 export type FileType = "md" | "text" | "code" | "pdf" | "image" | "ebook" | "office" | "archive";
 

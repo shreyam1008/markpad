@@ -8,7 +8,7 @@ Quillpane (formerly Markpad) is a tiny native Markdown notepad and local file vi
 
 No Electron. No cloud. One small binary, pure local and offline.
 
-[Download Quillpane for Windows, macOS, or Linux](https://quillpane.shreyam1008.com.np/#downloads) · [Install channels and store status](packaging/PUBLICATION-TODO.md)
+[Download Quillpane for Windows, macOS, or Linux](https://quillpane.shreyam1008.com.np/#downloads) · [Install channels and store status](packaging/PUBLICATION-TODO.md) · [Large-file benchmarks](#large-file-performance)
 
 ![Quillpane split workspace](photo/markpad-split.png)
 
@@ -81,7 +81,7 @@ The release binary embeds the compiled frontend and runs it in the system webvie
 - **File verticals** — Markdown gets Editor/Split/Preview, code gets Edit/Code View, plain text opens in Editor, PDFs use the OS viewer, images show inline, others get info cards
 - **Real code editing** — CodeMirror provides incremental language-aware editing, line numbers, bracket matching, and bounded undo history
 - **Responsive source viewers** — Markdown and plain text wrap safely; long code lines stay inside their own local scroll region
-- **Large files** — Scroll, search, and jump to lines in large UTF-8 files. Fold nested JSON in previews and in the JSON editor. Preview indentation leaves the source intact. Edit supported files up to 8 MiB
+- **Large files** — Scroll, search, and jump to lines in large UTF-8 files. Use a wider scrollbar, page and file-end buttons, and text zoom that keeps your place. Fold common source formats offline. JSON preview indentation leaves the source intact. Edit supported files up to 8 MiB
 - **Split view** — Editor, side-by-side split, or preview. `Ctrl+Shift+E` to cycle
 - **Version history** — Every save is a snapshot. Click any entry for a unified diff. Restore or go back. `Ctrl+H`
 - **Session restore** — Reopen your notes, drafts, and favorites. Read-only large files can be reopened from Recents
@@ -119,7 +119,7 @@ Quillpane stays lightweight by treating file families differently:
 
 | Family | Behavior |
 |--------|----------|
-| Markdown | Editor, Split, Preview, formatting toolbar |
+| Markdown | Editor, Split, Preview, read-only Source, formatting toolbar |
 | Code/config | Fast plain editor plus syntax-highlighted Code View |
 | Text/logs | Direct editor, simple stats |
 | PDF | Read-only handoff to the operating system PDF viewer |
@@ -128,10 +128,72 @@ Quillpane stays lightweight by treating file families differently:
 
 Quillpane does not bundle or download a PDF engine. Images are read locally through Go and displayed as base64 data URLs.
 
+## Large-file performance
+
+**Released in v0.15.2.** Go reads files and checks revisions. Wails sends
+bounded previews as raw UTF-8 to the system webview, where CodeMirror draws
+the visible lines. Previews that exceed 16 MiB, 64 KiB per line, or 150,000
+lines use a sparse disk index and small read windows. Both paths support
+continuous scrolling, whole-file find, and line jumps offline. JSON indentation
+is display-only, and **Copy original** in a buffered preview copies the
+original text.
+
+From a fresh app launch, one **5.06 MiB JSON file (8,701 lines)** reached first
+content in **926 ms**, down from **1,011 ms** in the first continuous prototype.
+Settled process-tree memory (PSS) went from **205.4 to 193.9 MiB**. One
+**128 MiB log** reached first content in **832 ms** using disk windows.
+
+**New in v0.15.3.** Eligible buffered previews and source editors
+highlight and fold JSON, JSONC, Markdown, YAML, TOML, JavaScript, and TypeScript
+offline. CodeMirror parses incrementally; strict JSON previews keep the
+validated Go fold ranges. Ordinary Markdown also gains a read-only **Source**
+view alongside Editor, Split, and Preview. A shared cache with an estimated
+16 MiB budget retains one buffered layout per file and evicts the least recently
+used layouts first. Go checks the file's revision, metadata, and SHA-256
+before reuse; a hit skips repeated formatting, transfer, and decoding. Eligible
+UTF-8 files with LF line endings can still be loaded for editing up to 8 MiB.
+The editor keeps CodeMirror's text between keystrokes and serializes it for
+recovery drafts and saves.
+
+| Workload | v0.15.2 | v0.15.3 |
+| --- | ---: | ---: |
+| First content from launch, one 3 MiB JSON file | 863 ms | 882 ms |
+| First content from launch, one 2.3 MiB Markdown source file | 855 ms | 901 ms |
+| First content from launch, one 128 MiB log | 834 ms | 859 ms |
+| Build the sparse index for that 128 MiB log (3.05 million lines) | 88 ms | **50 ms** |
+| Disk-window requests during 90 scroll steps on that log | 13 | **6** |
+| Switch between two warm JSON previews, 3 MiB each | 49.5 ms | **41 ms** |
+| Cycle three JSON previews, 3 MiB each | 48.5 ms | 53 ms |
+| Switch among four recently used files with eight tabs open | 41 ms | 40 ms |
+| Cycle all eight tabs | 42 ms | 47.5 ms |
+| Type 24 keystrokes in one near-8 MiB JSON editor | 943 ms | 912 ms |
+
+The eight-tab set used seven files of about 2.3 MiB each (one per language
+above) plus a 9 KiB Markdown note. The four recently used tabs were JSON,
+JSONC, YAML, and the note. The two-JSON pair used **3.2 MiB** more settled
+PSS; cycling all eight exceeded the cache and used **10.1 MiB** more. These
+are offline Linux/WebKitGTK medians. Startup runs used fresh profiles with
+the OS file cache left intact; tab times are per switch from click to visible
+source after opening the files.
+
+**Why Go and CodeMirror.** On a delimiter scan of one 5.24 MB JSON fixture,
+Go took 5.03 ms, JavaScript in Bun 3.64 ms, C via cgo 2.14 ms, and Rust via
+cgo 2.35 ms. The roughly 3 ms scanner gain was an isolated result. Moving
+editor parsing to native code would still require sending text or syntax
+ranges across the webview boundary. Quillpane keeps disk work in Go, parses
+edited source where it is rendered, and saves more time by skipping repeat
+preview transfers. For JSONC, a dedicated grammar also beat reusing the
+JavaScript grammar on a full parse of the fixture: 46.51 ms versus 102.96 ms.
+
+[Benchmarks and R&D](docs/performance-source-editor-2026-12.md) ·
+[v0.15.2 preview benchmarks](docs/performance-large-files-2026-12.md#reducing-copies-in-0152) ·
+[Desktop architecture](docs/architecture.md#large-text-and-source-editing)
+
 ## Versions
 
 | Version | Name | Highlights |
 |---------|------|------------|
+| 0.15.3 | Faster source reading | Wider scrollbars, page and file-end buttons, anchored zoom, offline folds for seven formats, and faster warm preview switches |
 | 0.15.2 | Continuous large-file viewing | Continuous scrolling, line jumps, bidirectional find, and nested JSON folds in preview and editor |
 | 0.15.1 | Large files open faster | Searchable previews for large text, display-only JSON indentation, and optional editing up to 8 MiB |
 | 0.15.0 | Native runtime upgrade | Wails 3 with existing data locations, faster large Markdown previews, optional smart quotes, and a working Linux AppImage launcher |
@@ -181,7 +243,7 @@ Quillpane exists because many "lightweight" editors ship a browser engine. This 
 | `Ctrl+Shift+E` | Cycle view |
 | `Ctrl+Shift+B` | Toggle sidebar |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Interface scale up / down / reset |
-| `Ctrl+scroll` | Interface scale up / down |
+| `Ctrl+scroll` / `Ctrl+Alt+=` / `Ctrl+Alt+-` / `Ctrl+Alt+0` | Text zoom / reset |
 | `Ctrl+H` | Version history |
 | `Ctrl+F` | Find |
 | `Ctrl+P` | Find files and actions |

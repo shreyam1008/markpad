@@ -10,19 +10,31 @@ import {
 } from "@codemirror/commands";
 import {
   HighlightStyle,
+  Language,
+  LRLanguage,
   StreamLanguage,
   bracketMatching,
   ensureSyntaxTree,
   foldGutter,
+  foldInside,
   foldKeymap,
   foldNodeProp,
+  foldService,
   foldedRanges,
   indentOnInput,
   syntaxTree,
+  syntaxTreeAvailable,
   syntaxHighlighting,
   unfoldAll,
 } from "@codemirror/language";
-import { Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
+import {
+  Compartment,
+  EditorState,
+  StateEffect,
+  Transaction,
+  type Extension,
+  type Text,
+} from "@codemirror/state";
 import {
   EditorView,
   drawSelection,
@@ -33,21 +45,28 @@ import {
   placeholder,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import type { MarkdownParser } from "@lezer/markdown";
 import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
 } from "react";
 
 import { fileExtension } from "../workspace/documents";
 import {
   collapseSourceSections,
   goToSourceLine,
+  markdownBlocksFit,
+  markdownSyntaxNotice,
+  resizeSourceText,
   revealSourceRange,
+  scrollSourceView,
+  sourceReadingKeymap,
   type SourceRange,
+  type SourceScroll,
 } from "../workspace/source-editor";
 import { FoldControls, LineJump } from "./SourceNavigation";
 
@@ -65,6 +84,9 @@ export interface EditorHandle {
   readonly scrollHeight: number;
   readonly lineHeight?: number;
   focus(): void;
+  restoreScrollTop?(value: number): void;
+  goToLine?(line: number): void;
+  scrollSource?(action: SourceScroll): void;
   setSelectionRange(start: number, end: number): void;
   revealSelection?(): void;
   undo?(): boolean;
@@ -72,13 +94,13 @@ export interface EditorHandle {
 }
 
 interface Props {
-  value: string;
+  value: string | Text;
   path: string;
   textSize: number;
   readOnly?: boolean;
   initialCursor?: number;
   initialScrollTop?: number;
-  onChange(value: string, start: number, end: number): void;
+  onChange?(value: string | Text, start: number, end: number): void;
   onScroll?(): void;
   onSelectionChange?(): void;
   onHistoryAvailability?(undo: boolean, redo: boolean): void;
@@ -100,12 +122,64 @@ const streamLanguage =
       }),
     );
 
-/**
- * Keep the initial bundle small. Each legacy mode is a separate import chunk,
- * and the full JavaScript parser is loaded only for JavaScript/TypeScript
- * documents. Unsupported extensions still get the same editor UX as plain
- * source instead of falling back to an unscrollable textarea.
- */
+function headingLevel(nodeName: string) {
+  const match = /^(?:ATX|Setext)Heading([1-6])$/.exec(nodeName);
+  return match ? Number(match[1]) : 0;
+}
+
+function parsedBlockEnd(state: EditorState, end: number): boolean {
+  // Indentation and Markdown block parsers can close a node at the parse
+  // frontier. Check past that line before offering a fold for the block.
+  const nextLine = Math.min(state.doc.lineAt(end).to + 2, state.doc.length);
+  return syntaxTree(state).length >= nextLine && syntaxTreeAvailable(state, nextLine);
+}
+
+const markdownHeadingFolds = foldService.of((state, start, end) => {
+  const tree = syntaxTree(state);
+  for (
+    let node: typeof tree.topNode | null = tree.resolveInner(end, -1);
+    node && node.from >= start;
+    node = node.parent
+  ) {
+    const level = headingLevel(node.name);
+    if (!level) continue;
+    let last = node;
+    for (let next = last.nextSibling; next; next = next.nextSibling) {
+      const nextLevel = headingLevel(next.name);
+      if (nextLevel && nextLevel <= level) {
+        // A quote/list marker on the next heading's line belongs with that
+        // heading. Leave both the marker and its preceding newline visible.
+        const to = Math.min(last.to, state.doc.lineAt(next.from).from - 1);
+        return to > end && syntaxTreeAvailable(state, next.from + 1) ? { from: end, to } : null;
+      }
+      last = next;
+    }
+    // The end of a partially parsed tree is not the end of a section.
+    if (tree.length === state.doc.length && syntaxTreeAvailable(state) && last.to > end) {
+      return { from: end, to: last.to };
+    }
+  }
+  return null;
+});
+
+const suspendMarkdownSyntax = StateEffect.define<null>();
+
+function markdownSourceLanguage(base: Language): Extension {
+  const parser = (base.parser as MarkdownParser).configure({
+    props: [
+      foldNodeProp.add((type) => {
+        const fold = type.prop(foldNodeProp);
+        return fold
+          ? (node, state) => (parsedBlockEnd(state, node.to) ? fold(node, state) : null)
+          : undefined;
+      }),
+    ],
+  });
+  return [new Language(base.data, parser, [], base.name), markdownHeadingFolds];
+}
+
+// Load language support on first use. Production bundles these imports in one
+// local entry for the desktop WebView.
 const languageLoaders: Record<string, LanguageLoader> = {
   javascript: () =>
     import("@codemirror/lang-javascript").then(({ javascript }) => javascript({ jsx: true })),
@@ -116,14 +190,25 @@ const languageLoaders: Record<string, LanguageLoader> = {
   json: streamLanguage(() =>
     import("@codemirror/legacy-modes/mode/javascript").then(({ json }) => json),
   ),
-  "json-document": () =>
-    import("@codemirror/lang-json").then(({ json }) => [
-      json(),
-      foldGutter(),
-      drawSelection(),
-      keymap.of(foldKeymap),
-    ]),
-  yaml: streamLanguage(() => import("@codemirror/legacy-modes/mode/yaml").then(({ yaml }) => yaml)),
+  "json-document": () => import("@codemirror/lang-json").then(({ jsonLanguage }) => jsonLanguage),
+  jsonc: () => import("@shopify/lang-jsonc").then(({ jsoncLanguage }) => jsoncLanguage),
+  markdown: () =>
+    import("@codemirror/lang-markdown").then(({ markdownLanguage }) =>
+      markdownSourceLanguage(markdownLanguage),
+    ),
+  yaml: () =>
+    import("@codemirror/lang-yaml").then(({ yamlLanguage }) =>
+      yamlLanguage.configure({
+        props: [
+          foldNodeProp.add({
+            "Item Pair BlockLiteral": (node, state) => {
+              if (!parsedBlockEnd(state, node.to)) return null;
+              return { from: state.doc.lineAt(node.from).to, to: node.to };
+            },
+          }),
+        ],
+      }),
+    ),
   xml: streamLanguage(() => import("@codemirror/legacy-modes/mode/xml").then(({ xml }) => xml)),
   css: streamLanguage(() => import("@codemirror/legacy-modes/mode/css").then(({ css }) => css)),
   scss: streamLanguage(() => import("@codemirror/legacy-modes/mode/css").then(({ sCSS }) => sCSS)),
@@ -148,7 +233,34 @@ const languageLoaders: Record<string, LanguageLoader> = {
     import("@codemirror/legacy-modes/mode/powershell").then(({ powerShell }) => powerShell),
   ),
   ruby: streamLanguage(() => import("@codemirror/legacy-modes/mode/ruby").then(({ ruby }) => ruby)),
-  toml: streamLanguage(() => import("@codemirror/legacy-modes/mode/toml").then(({ toml }) => toml)),
+  toml: () =>
+    import("@codemovie/lezer-toml").then(({ parser }) =>
+      LRLanguage.define({
+        name: "toml",
+        parser: parser.configure({
+          props: [
+            foldNodeProp.add({
+              "Array InlineTable": foldInside,
+              "Table ArrayTable": (node, state) => {
+                const header = node.firstChild;
+                if (!header || !parsedBlockEnd(state, node.to)) return null;
+                const from = state.doc.lineAt(header.from).to;
+                const last = state.doc.lineAt(node.to);
+                // The table can include the final line break. Keep that break
+                // visible so the next table header stays on its own line.
+                const to = node.to === last.from ? node.to - 1 : node.to;
+                return to > from ? { from, to } : null;
+              },
+              "LongBasicString LongLiteralString": (node, state) => ({
+                from: state.doc.lineAt(node.from).to,
+                to: node.to,
+              }),
+            }),
+          ],
+        }),
+        languageData: { commentTokens: { line: "#" } },
+      }),
+    ),
   kotlin: streamLanguage(() =>
     import("@codemirror/legacy-modes/mode/clike").then(({ kotlin }) => kotlin),
   ),
@@ -160,14 +272,14 @@ const languageLoaders: Record<string, LanguageLoader> = {
   ),
 };
 
-const languageCache = new Map<string, Promise<Extension>>();
+const languageCache = new Map<string, Promise<Extension | null>>();
 
-function loadLanguage(key: string): Promise<Extension> | undefined {
+function loadLanguage(key: string): Promise<Extension | null> | undefined {
   const loader = languageLoaders[key];
   if (!loader) return undefined;
   const cached = languageCache.get(key);
   if (cached) return cached;
-  const loaded = loader().catch(() => [] as Extension);
+  const loaded = loader().catch(() => null);
   languageCache.set(key, loaded);
   return loaded;
 }
@@ -177,7 +289,8 @@ export function languageKeyForPath(path = ""): string {
   const extension = fileExtension(path);
   if (["js", "mjs", "cjs", "jsx"].includes(extension)) return "javascript";
   if (["ts", "tsx"].includes(extension)) return "typescript";
-  if (["json", "jsonc", "jsonl", "ndjson"].includes(extension)) return "json";
+  if (["json", "jsonl", "ndjson"].includes(extension)) return "json";
+  if (["md", "markdown", "mdx"].includes(extension)) return "markdown";
   if (["html", "htm", "svg", "vue", "svelte"].includes(extension)) return "xml";
   if (extension === "scss") return "scss";
   if (extension === "less") return "less";
@@ -200,8 +313,13 @@ export function languageKeyForPath(path = ""): string {
   return extension;
 }
 
-export function loadCodeLanguage(path: string): Promise<Extension> | undefined {
+export function loadCodeLanguage(path: string) {
   return loadLanguage(languageKeyForPath(path));
+}
+
+export function languageHasSourceFolds(path: string): boolean {
+  const key = languageKeyForPath(path);
+  return ["jsonc", "markdown", "yaml", "toml", "javascript", "typescript"].includes(key);
 }
 
 export const codeSurfaceTheme = EditorView.theme({
@@ -308,10 +426,14 @@ const markpadHighlightStyle = HighlightStyle.define([
     color: "var(--mp-syntax-meta)",
   },
   {
-    tag: [tags.heading, tags.heading1, tags.heading2, tags.heading3],
+    tag: tags.heading,
     color: "var(--mp-syntax-title)",
     fontWeight: "700",
   },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strong, fontWeight: "700" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+  { tag: tags.monospace, color: "var(--mp-syntax-string)" },
   { tag: [tags.link, tags.url], color: "var(--mp-syntax-attribute)", textDecoration: "underline" },
   { tag: tags.invalid, color: "var(--mp-syntax-deletion)", textDecoration: "underline wavy" },
 ]);
@@ -321,8 +443,8 @@ export const codeSyntaxHighlighting = syntaxHighlighting(markpadHighlightStyle);
 const clamp = (value: number, max: number) => Math.max(0, Math.min(Math.trunc(value), max));
 
 function jsonSectionRanges(state: EditorState, tree: ReturnType<typeof syntaxTree>): SourceRange[] {
-  const container = tree.topNode.firstChild;
-  if (container?.name !== "Object" && container?.name !== "Array") return [];
+  const container = tree.topNode.getChild("Object") ?? tree.topNode.getChild("Array");
+  if (!container) return [];
 
   const ranges: SourceRange[] = [];
   let previousLine = 0;
@@ -370,10 +492,15 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const onScrollRef = useRef(onScroll);
   const onSelectionChangeRef = useRef(onSelectionChange);
   const onHistoryAvailabilityRef = useRef(onHistoryAvailability);
-  const isJSON = fileExtension(path) === "json";
+  const key = languageKeyForPath(path);
+  const strictJSON = fileExtension(path) === "json";
+  const surfaceLabel = `${key || "Plain text"} ${readOnly ? "source" : "editor"}`;
+  const jsonSections = strictJSON || key === "jsonc";
+  const sourceFolding = jsonSections || languageHasSourceFolds(path);
   const collapseFrame = useRef(0);
-  const [jsonReady, setJSONReady] = useState(false);
+  const [sectionsReady, setSectionsReady] = useState(false);
   const [collapsing, setCollapsing] = useState(false);
+  const [markdownLimited, setMarkdownLimited] = useState(false);
 
   onChangeRef.current = onChange;
   onScrollRef.current = onScroll;
@@ -384,11 +511,19 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     const target = host.current;
     if (!target) return;
     const updateListener = EditorView.updateListener.of((update) => {
+      if (
+        update.transactions.some((tx) =>
+          tx.effects.some((effect) => effect.is(suspendMarkdownSyntax)),
+        )
+      ) {
+        setMarkdownLimited(true);
+      }
       if (update.docChanged && !syncing.current) {
-        const next = update.state.doc.toString();
+        const next =
+          typeof initialValue.current === "string" ? update.state.doc.toString() : update.state.doc;
         renderedValue.current = next;
         const selection = update.state.selection.main;
-        onChangeRef.current(next, selection.from, selection.to);
+        onChangeRef.current?.(next, selection.from, selection.to);
       }
       if (update.selectionSet) onSelectionChangeRef.current?.();
       if (update.docChanged) {
@@ -410,18 +545,23 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         bracketMatching(),
         history(),
         indentOnInput(),
-        keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
+        keymap.of([
+          ...(readOnly ? sourceReadingKeymap : [indentWithTab]),
+          ...defaultKeymap,
+          ...historyKeymap,
+        ]),
         EditorView.editable.of(!readOnly),
         EditorState.readOnly.of(readOnly),
         EditorView.contentAttributes.of({
-          "aria-label": `${languageKeyForPath(initialPath.current) || "plain text"} editor`,
+          "aria-label": `${languageKeyForPath(initialPath.current) || "Plain text"} ${readOnly ? "source" : "editor"}`,
           spellcheck: "false",
+          ...(readOnly ? { tabindex: "0", "aria-readonly": "true" } : {}),
         }),
         EditorView.editorAttributes.of({
           "data-editor": "codemirror",
         }),
         updateListener,
-        ...(readOnly ? [] : [placeholder("Start writing…")]),
+        readOnly ? drawSelection() : placeholder("Start writing…"),
       ],
     });
     const currentView = new EditorView({ state, parent: target });
@@ -462,23 +602,46 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   useEffect(() => {
     const currentView = view.current;
     if (!currentView) return;
-    const key = languageKeyForPath(path);
     const request = ++languageRequest.current;
-    setJSONReady(false);
+    setSectionsReady(false);
     setCollapsing(false);
-    currentView.contentDOM.setAttribute("aria-label", `${key || "plain text"} editor`);
+    setMarkdownLimited(false);
+    currentView.contentDOM.setAttribute("aria-label", surfaceLabel);
     currentView.dispatch({ effects: language.current.reconfigure([]) });
-    const loaded = loadLanguage(isJSON ? "json-document" : key);
+    const loaded = loadLanguage(strictJSON ? "json-document" : key);
     void loaded?.then((extension) => {
-      if (request !== languageRequest.current || view.current !== currentView) return;
-      currentView.dispatch({ effects: language.current.reconfigure(extension) });
-      if (isJSON && Array.isArray(extension) && extension.length) setJSONReady(true);
+      if (!extension || request !== languageRequest.current || view.current !== currentView) return;
+      const markdown = key === "markdown";
+      if (markdown && !markdownBlocksFit(currentView.state.doc)) {
+        setMarkdownLimited(true);
+        return;
+      }
+      currentView.dispatch({
+        effects: language.current.reconfigure([
+          extension,
+          sourceFolding ? [foldGutter(), keymap.of(foldKeymap)] : [],
+          jsonSections ? drawSelection() : [],
+          markdown
+            ? EditorState.transactionExtender.of((tx) => {
+                if (!tx.docChanged) return null;
+                let fits = true;
+                tx.changes.iterChangedRanges((_from, _to, newFrom, newTo) => {
+                  if (fits) fits = markdownBlocksFit(tx.newDoc, newFrom, newTo);
+                });
+                return fits
+                  ? null
+                  : { effects: [language.current.reconfigure([]), suspendMarkdownSyntax.of(null)] };
+              })
+            : [],
+        ]),
+      });
+      if (jsonSections) setSectionsReady(true);
     });
     return () => cancelAnimationFrame(collapseFrame.current);
-  }, [isJSON, path, readOnly]);
+  }, [jsonSections, key, readOnly, sourceFolding, strictJSON, surfaceLabel]);
 
-  useEffect(() => {
-    host.current?.style.setProperty("--markpad-code-size", `${textSize}px`);
+  useLayoutEffect(() => {
+    resizeSourceText(host.current, view.current, textSize);
   }, [textSize]);
 
   useImperativeHandle(
@@ -489,6 +652,14 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       },
       set scrollTop(value) {
         if (view.current) view.current.scrollDOM.scrollTop = Math.max(0, value);
+      },
+      restoreScrollTop(value) {
+        view.current?.requestMeasure({
+          read: () => Math.max(0, value),
+          write: (top, currentView) => {
+            currentView.scrollDOM.scrollTop = top;
+          },
+        });
       },
       get scrollTopForRestore() {
         const currentView = view.current;
@@ -521,6 +692,12 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       focus() {
         view.current?.focus();
       },
+      goToLine(line) {
+        if (view.current) goToSourceLine(view.current, line);
+      },
+      scrollSource(action) {
+        if (view.current) scrollSourceView(view.current, action);
+      },
       setSelectionRange(start, end) {
         const currentView = view.current;
         if (!currentView) return;
@@ -550,7 +727,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
 
   function collapseSections() {
     const currentView = view.current;
-    if (!currentView || !jsonReady) return;
+    if (!currentView || !sectionsReady) return;
     const { doc } = currentView.state;
     function step() {
       if (!currentView || view.current !== currentView || currentView.state.doc !== doc) {
@@ -571,15 +748,13 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     collapseFrame.current = requestAnimationFrame(step);
   }
 
-  const key = languageKeyForPath(path);
-  const style = { "--markpad-code-size": `${textSize}px` } as CSSProperties;
   return (
     <>
-      {isJSON && (
+      {jsonSections && (
         <div className="source-rail">
-          <span className="source-rail-label">JSON source</span>
+          <span className="source-rail-label">{strictJSON ? "JSON source" : "JSONC source"}</span>
           <FoldControls
-            disabled={!jsonReady}
+            disabled={!sectionsReady}
             collapsing={collapsing}
             onCollapse={collapseSections}
             onExpand={() => {
@@ -594,13 +769,13 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
           <LineJump onJump={(line) => view.current && goToSourceLine(view.current, line)} />
         </div>
       )}
+      {markdownLimited && <p className="large-text-notice">{markdownSyntaxNotice}</p>}
       <div
         ref={host}
-        id="editor"
-        className="code-editor-host w-full h-full"
+        id={readOnly ? "viewer" : "editor"}
+        className={readOnly ? "large-text-buffer" : "code-editor-host w-full h-full"}
         data-language={key || "plain-text"}
-        aria-label={`${key || "plain text"} editor`}
-        style={style}
+        aria-label={surfaceLabel}
       />
     </>
   );

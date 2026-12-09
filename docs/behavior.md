@@ -13,6 +13,14 @@ Shift+Enter to move between matches). **Refresh preview** adopts changes
 made on disk. Failed opens show an error in the app or a native dialog for
 launch and second-instance requests.
 
+Large previews and Markdown Source have wider scrollbars and buttons to go
+to the beginning, move a page up or down, or go to the end. In a focused
+read-only source view, Home, End, Page Up, and Page Down do the same.
+The text size buttons, **Ctrl/Cmd + scroll**, and the existing text size
+shortcuts share the Writing preference. Click the size to reset it. Source
+zoom keeps the current reading position where it fits. Promoted large
+editors offer the buttons alongside their normal editing keys.
+
 For preview buffers up to 16 MiB, with at most 150,000 lines and 64 KiB per
 line, Quillpane shows line numbers and syntax highlighting for
 supported languages. JSON objects and arrays with multiple lines can be
@@ -43,7 +51,7 @@ Opening another file never writes the current draft to its source path. Pending 
 
 ## Views
 
-Ordinary Markdown supports Editor, Split, and Preview. Other ordinary editable text-based formats, including plain text, JSON, YAML, config, and source files, support Editor and Viewer/Code View without Split. Images, PDFs, and other binary formats expose only their dedicated read-only view. Large files use the continuous preview or the large-file editor. Controls for unsupported views are not shown.
+Ordinary Markdown supports Editor, Split, Preview, and read-only Source with its own reading position. Other ordinary editable text-based formats, including plain text, JSON, YAML, config, and source files, support Editor and Viewer/Code View without Split. Images, PDFs, and other binary formats expose only their dedicated read-only view. Large files use the continuous preview or the large-file editor. Controls for unsupported views are not shown.
 
 Saved files open in Viewer by default. The selected view mode is remembered by canonical file path across switching, application restarts, and close/reopen. New drafts open in Editor so they are immediately writable. Unsupported or stale stored modes fall back to Viewer.
 

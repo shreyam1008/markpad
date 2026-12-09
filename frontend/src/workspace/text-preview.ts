@@ -19,9 +19,61 @@ interface PreviewMetadata {
   revision: number;
   size: number;
   editLimit: number;
+  cacheKey?: string;
+  markdownLimited?: boolean;
 }
 
 export type TextPreviewData = Omit<PreviewMetadata, "buffered"> & { document: Text | null };
+export type TextPreviewLayout = "auto" | "source" | "indent";
+
+interface CachedPreview {
+  layout: TextPreviewLayout;
+  preview: TextPreviewData;
+  weight: number;
+}
+
+/** One buffered layout per file, ordered by last successful use. */
+export class TextPreviewCache {
+  private entries = new Map<string, CachedPreview>();
+  private weight = 0;
+
+  constructor(private readonly budget = 16 * 1024 ** 2) {}
+
+  get(id: string, layout: TextPreviewLayout): TextPreviewData | undefined {
+    const entry = this.entries.get(id);
+    return entry?.layout === layout ? entry.preview : undefined;
+  }
+
+  remember(id: string, layout: TextPreviewLayout, preview: TextPreviewData) {
+    this.delete(id);
+    if (!preview.document) return;
+    // Charge the displayed UTF-16 text, plus an allowance for line, fold and
+    // entry overhead. The budget estimates retained data, not process memory.
+    const weight =
+      2 * preview.document.length +
+      48 * preview.document.lines +
+      64 * (preview.folds?.length ?? 0) +
+      1024;
+    if (weight > this.budget) return;
+    this.entries.set(id, { layout, preview, weight });
+    this.weight += weight;
+    for (const oldest of this.entries.keys()) {
+      if (this.weight <= this.budget) break;
+      this.delete(oldest);
+    }
+  }
+
+  delete(id: string) {
+    this.weight -= this.entries.get(id)?.weight ?? 0;
+    this.entries.delete(id);
+  }
+
+  retain(open: ReadonlySet<string>) {
+    for (const id of this.entries.keys()) {
+      if (!open.has(id)) this.delete(id);
+    }
+  }
+}
 
 /** Read the single JSON header line followed by raw UTF-8 source bytes. */
 export async function decodeTextPreview(response: Response): Promise<TextPreviewData> {
@@ -88,11 +140,21 @@ export async function decodeTextPreview(response: Response): Promise<TextPreview
   return { ...details, document: buffered ? Text.of(lines) : null };
 }
 
-export function loadTextPreview(id: string, layout: string, refresh: boolean, signal: AbortSignal) {
+export function loadTextPreview(
+  id: string,
+  layout: TextPreviewLayout,
+  refresh: boolean,
+  signal: AbortSignal,
+  cached?: TextPreviewData,
+) {
   const query = new URLSearchParams({ id, layout, refresh: refresh ? "1" : "0" });
+  if (cached?.cacheKey && !refresh) query.set("cachedKey", cached.cacheKey);
   return fetch(`/__quillpane/text-preview?${query}`, {
     headers: { "X-Quillpane-Preview": "1" },
     cache: "no-store",
     signal,
-  }).then(decodeTextPreview);
+  }).then((response) => {
+    if (response.status === 204 && cached?.cacheKey && !refresh) return cached;
+    return decodeTextPreview(response);
+  });
 }
