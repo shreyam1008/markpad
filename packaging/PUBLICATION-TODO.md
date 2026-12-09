@@ -1,8 +1,40 @@
 # Publication execution checklist
 
-Updated: 2026-12-08. Existing logo and compatibility identifiers stay unchanged.
+Updated: 2026-12-09. Existing logo and compatibility identifiers stay unchanged.
 
-## Current release: 0.15.1
+## Current release: 0.15.2
+
+Source: [`fd5cac0`](https://github.com/shreyam1008/markpad/commit/fd5cac07aefa5d6110b1b3330027ebbcae329aef).
+[Main CI](https://github.com/shreyam1008/markpad/actions/runs/48232723291)
+and all four [release packaging jobs](https://github.com/shreyam1008/markpad/actions/runs/48232724112)
+passed. All ten public downloads returned HTTP 200 and matched GitHub's
+SHA-256 digests. The standalone, `.deb`, and AppImage binaries match;
+NSIS and MSIX contain identical Windows executables, and the DMG and ZIP
+contain the same arm64 application. The published Linux binary opened and
+copied the full original JSON regression file in an offline session.
+
+| Channel | State on 9 December 2026 |
+|---|---|
+| GitHub | [**0.15.2 published**](https://github.com/shreyam1008/markpad/releases/tag/v0.15.2), with release notes and all ten verified files |
+| Website / signed APT | [**0.15.2 live**](https://quillpane.shreyam1008.com.np/#downloads). The homepage and Windows guide link to this release, both package indexes verify against `InRelease`, and the `.deb` matches GitHub byte for byte |
+| Scoop | [**0.15.2 live**](https://github.com/shreyam1008/scoop-bucket/pull/11), merge `8a6bd18`; [Windows install, version, uninstall, and autoupdate passed](https://github.com/shreyam1008/scoop-bucket/actions/runs/48234022144), and the public manifest matches the published installer |
+| WinGet | [**0.15.2 submitted**](https://github.com/microsoft/winget-pkgs/pull/501224) for `ShreyamAdhikari.Markpad`. All three manifests validated against schema 1.28; installer digest and CLA passed. The public catalog is at 0.15.1 pending upstream review |
+| Microsoft Store | The public India catalog lists **0.14.2.0**. The verified **0.15.2.0** x64 MSIX awaits access to the Quillpane publisher account in [Partner Center](https://partner.microsoft.com/en-us/dashboard/products/9MZDJLQ6V8L3/overview) |
+| Snap Store | **0.13.4 candidate, revision 1**; stable is empty. The verified 0.15.2 Snap is on GitHub. Store upload requires `SNAPCRAFT_STORE_CREDENTIALS` |
+| Flathub | **Unpublished**. The [separate portal PR](https://github.com/shreyam1008/markpad/pull/12) remains a draft |
+
+The first automated public APT check received a stale compressed index during
+Cloudflare propagation. Follow-up `9bea792` makes gzip output reproducible and
+waits for APT to authenticate its indexes and see the expected version.
+[The follow-up deployment](https://github.com/shreyam1008/markpad/actions/runs/48234375431)
+passed installation and removal of 0.15.2 from the anonymous signed HTTPS
+repository. The deployed indexes and package were rechecked separately.
+
+Windows Setup SHA-256: `8e14f5982a9d18aa4fcc8c9c8290934eb70b3bca48c4c891d09138ce9833c1c0`.
+MSIX SHA-256: `42c6f58fc004f4a0aeb37ba01dc7483c3aa9c91505098cdd585814331d2474d2`.
+Snap SHA-256: `f1180b996e40604edb55f666d88552f17c985d337802e75c59d70f0b963248e4`.
+
+## Previous release: 0.15.1
 
 Source: [`90e9354`](https://github.com/shreyam1008/markpad/commit/90e9354df15eb91ba4630c29dec2b36646eee1fa).
 [Release run 48009581659](https://github.com/shreyam1008/markpad/actions/runs/48009581659)
@@ -15,7 +47,7 @@ page from the large JSON regression file in an isolated session.
 | GitHub | [**0.15.1 published**](https://github.com/shreyam1008/markpad/releases/tag/v0.15.1), with a short changelog and all platform downloads |
 | Website / signed APT | [**0.15.1 live**](https://quillpane.shreyam1008.com.np/#downloads). The homepage and Windows guide link to the release; verified signed APT metadata and the exact GitHub `.deb` |
 | Scoop | [**0.15.1 live**](https://github.com/shreyam1008/scoop-bucket/pull/10), merge `97092cf`; [Windows install, version, uninstall and autoupdate checks passed](https://github.com/shreyam1008/scoop-bucket/actions/runs/48012658495) |
-| WinGet | [**0.15.1 submitted**](https://github.com/microsoft/winget-pkgs/pull/499896) for `ShreyamAdhikari.Markpad`; manifest schema, installer digest and CLA verified. The public catalog remains at 0.15.0 pending review |
+| WinGet | [**0.15.1 published**](https://github.com/microsoft/winget-pkgs/pull/499896) for `ShreyamAdhikari.Markpad`; manifest schema, installer digest and CLA verified |
 | Microsoft Store | Last verified public version **0.14.2.0**. The **0.15.1.0** x64 MSIX matches the published executable. Submission requires signing in to [Partner Center](https://partner.microsoft.com/en-us/dashboard/products/9MZDJLQ6V8L3/overview) with the Quillpane publisher account |
 | Snap Store | **0.13.4 candidate, revision 1**; stable is empty. The verified 0.15.1 Snap is available on GitHub. Store upload requires `SNAPCRAFT_STORE_CREDENTIALS` |
 | Flathub | **Unpublished**; [the separate portal PR](https://github.com/shreyam1008/markpad/pull/12) is still a draft |
