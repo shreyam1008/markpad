@@ -1,14 +1,15 @@
 # Quillpane feature roadmap
 
-Updated for v0.15.3 on 2026-12-09. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
+Updated for v0.15.4 on 2026-12-09. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
 
-## Desktop baseline — v0.15.3
+## Desktop baseline — v0.15.4
 
 Quillpane (formerly Markpad) is a local Markdown notepad for individual files:
 
 - Plain local files plus autosaved recovery drafts and bounded saved-version history.
 - Markdown task files with List, Board, Calendar, movable/collapsible workflow columns, tags, due dates and times, editable OKLCH colors, highlighted search, context actions, and recoverable task Trash. See [task guide](tasks.md) and [visual verification](tasks-release-design-2026-09.md).
-- Editor, Split, Preview/Code View, incremental CodeMirror source editing, image preview, and operating-system PDF handoff.
+- Markdown Editor, Split, rendered Preview and read-only Source; numbered Editor and Viewer for TXT and JSON, with undoable formatting or display-only indentation for JSON.
+- Local image preview and operating-system PDF handoff.
 - Modern GFM, safe lazy Mermaid diagrams, and relative Markdown images resolved beside saved notes through a bounded native reader.
 - `Ctrl+P` fuzzy navigation, current-file search, synchronized Split scrolling, and a detailed Help tour.
 - Continuous large-file previews with page, line and file-end navigation, wider scrollbars, and text zoom that keeps your place. Editable source and eligible previews highlight and fold JSON, JSONC, Markdown, YAML, TOML, JavaScript, and TypeScript. See [the source reading measurements](performance-source-editor-2026-12.md).

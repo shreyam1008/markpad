@@ -1,5 +1,11 @@
 # TODO
 
+## 0.15.4 — Text and JSON views
+
+- [x] Use numbered Editor and read-only Viewer for TXT and JSON, with line jumps, find, and shared page and zoom controls.
+- [x] Format JSON as an undoable edit or indent it only for reading.
+- [x] Verify narrow windows, recovery, clipboard fidelity, and continuous large-file navigation.
+
 ## 0.15.3 — Faster source reading
 
 - [x] Cache recently used buffered previews and validate the original bytes before reuse.

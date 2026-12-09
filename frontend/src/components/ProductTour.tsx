@@ -46,9 +46,9 @@ const steps: DriveStep[] = [
   {
     element: ".view-switcher",
     popover: {
-      title: "Editor, Split, and Preview",
+      title: "Editor and reading views",
       description:
-        "Editor is for writing, Preview is for reading, and Split shows both together. Available views depend on the file type. PDFs and other read-only formats use your system viewer.",
+        "Editor is for writing. Text and code have a read-only Viewer. Markdown also has rendered Preview, raw Source, and Split for editing beside the preview.",
     },
   },
   {
@@ -80,7 +80,7 @@ const steps: DriveStep[] = [
     popover: {
       title: "Find within this file",
       description:
-        "Search finds text in the current editable document. Ctrl+F (Command+F on macOS) opens it; Enter advances through matches.",
+        "Use Search in Editor, numbered reading views, and large previews. Ctrl+F (Command+F on macOS) opens it; Enter advances through matches.",
     },
   },
   {

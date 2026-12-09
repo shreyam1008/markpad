@@ -242,6 +242,37 @@ func TestCheckExternalChangeReportsDiskEditsWithoutTouchingDraft(t *testing.T) {
 	}
 }
 
+func TestSetViewModeMatchesDocumentModes(t *testing.T) {
+	t.Parallel()
+	app := newDocumentTestApp(t)
+	root := t.TempDir()
+	promoted := app.sess.AddFile(filepath.Join(root, "data.json"), "{}")
+	promoted.LargeEditor = true
+	note := app.sess.AddFile(filepath.Join(root, "note.md"), "# Note")
+
+	app.SetViewMode(promoted.ID, "markdown")
+	app.SetViewMode(promoted.ID, "viewer")
+	app.SetViewMode(promoted.ID, "source")
+	app.SetViewMode(promoted.ID, "split")
+	if promoted.ViewMode != "viewer" {
+		t.Fatalf("large JSON mode = %q, want viewer", promoted.ViewMode)
+	}
+	if mode := app.sess.ViewModeForPath(promoted.Path); mode != "viewer" {
+		t.Fatalf("remembered large JSON mode = %q, want viewer", mode)
+	}
+
+	app.SetViewMode(note.ID, "source")
+	if note.ViewMode != "source" {
+		t.Fatalf("ordinary Markdown mode = %q, want source", note.ViewMode)
+	}
+	note.LargeEditor = true
+	app.SetViewMode(note.ID, "markdown")
+	app.SetViewMode(note.ID, "viewer")
+	if note.ViewMode != "markdown" {
+		t.Fatalf("large Markdown mode = %q, want markdown", note.ViewMode)
+	}
+}
+
 func TestDeleteFileCleansOpenDocumentState(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

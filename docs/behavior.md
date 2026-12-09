@@ -13,13 +13,12 @@ Shift+Enter to move between matches). **Refresh preview** adopts changes
 made on disk. Failed opens show an error in the app or a native dialog for
 launch and second-instance requests.
 
-Large previews and Markdown Source have wider scrollbars and buttons to go
-to the beginning, move a page up or down, or go to the end. In a focused
-read-only source view, Home, End, Page Up, and Page Down do the same.
-The text size buttons, **Ctrl/Cmd + scroll**, and the existing text size
-shortcuts share the Writing preference. Click the size to reset it. Source
-zoom keeps the current reading position where it fits. Promoted large
-editors offer the buttons alongside their normal editing keys.
+Text workspaces share a bottom bar with beginning/end, page up/down, and
+text-size controls. Click the size to reset it. These buttons, **Ctrl/Cmd +
+scroll**, and the text-size shortcuts share the Writing preference. Numbered
+source panes have wider scrollbars and keep their place when zooming where
+the new size allows it. Home, End, Page Up, and Page Down scroll the focused
+read-only source; editors keep their normal editing keys.
 
 For preview buffers up to 16 MiB, with at most 150,000 lines and 64 KiB per
 line, Quillpane shows line numbers and syntax highlighting for
@@ -51,9 +50,25 @@ Opening another file never writes the current draft to its source path. Pending 
 
 ## Views
 
-Ordinary Markdown supports Editor, Split, Preview, and read-only Source with its own reading position. Other ordinary editable text-based formats, including plain text, JSON, YAML, config, and source files, support Editor and Viewer/Code View without Split. Images, PDFs, and other binary formats expose only their dedicated read-only view. Large files use the continuous preview or the large-file editor. Controls for unsupported views are not shown.
+Ordinary Markdown has **Editor** for changing the raw Markdown, **Source**
+for reading it with line numbers and its own scroll position, **Preview**
+for the rendered document, and **Split** for Editor and Preview side by side.
 
-Saved files open in Viewer by default. The selected view mode is remembered by canonical file path across switching, application restarts, and close/reopen. New drafts open in Editor so they are immediately writable. Unsupported or stale stored modes fall back to Viewer.
+For TXT and JSON, **Viewer** sits next to **Editor** in the document bar.
+Both show line numbers and offer **Go to line** and **Find**. Editor changes
+the draft; Viewer opens the current draft read-only and has its own scroll
+position. Code and config files also use Editor and Viewer; a few languages
+use a bounded, static highlighted Viewer. Images, PDFs, and other binary
+formats have a dedicated read-only view. Eligible large text and code files
+gain both modes after **Edit file**; large Markdown uses only Editor after
+promotion.
+
+In a JSON Editor, **Format JSON** indents the draft in one undoable edit.
+In Viewer, **Indent JSON** changes the display and **Copy original** copies
+the unmodified draft text. Both indentation actions in an editable workspace
+are bounded to 200,000 input characters and 1,000,000 output characters.
+
+Saved files open in their reading view by default: Preview for Markdown and Viewer for text and code. The selected mode is remembered by canonical file path across switching, application restarts, and close/reopen when that mode is available. New drafts open in Editor.
 
 The active view, selection, and scroll position should remain stable while switching among open documents during a session.
 
@@ -85,7 +100,7 @@ Quillpane opens individual files and recovery drafts. The folder workspace featu
 
 ## Keyboard workflow
 
-`Ctrl+P` opens the command palette, which searches visibly separated Files and Actions; prefixing a query with `>` limits it to actions. `Ctrl+F` searches the active file. Arrow keys select results and Enter opens or runs them. `Ctrl+Tab` and `Ctrl+Shift+Tab` move between open documents. `Ctrl+1`, `Ctrl+2`, and `Ctrl+3` select Editor, Split, and Preview/Code View when supported. Holding Ctrl or Command reveals shortcut badges on primary controls.
+`Ctrl+P` opens the command palette, which searches visibly separated Files and Actions; prefixing a query with `>` limits it to actions. `Ctrl+F` searches the active file. Arrow keys select results and Enter opens or runs them. `Ctrl+Tab` and `Ctrl+Shift+Tab` move between open documents. `Ctrl+1`, `Ctrl+2`, and `Ctrl+3` select Editor, Split, and Preview or Viewer when supported. Holding Ctrl or Command reveals shortcut badges on primary controls.
 
 The session file, drafts, and history are stored below the user configuration directory. Writes use replacement through a temporary file so interrupted writes do not partially overwrite the previous state.
 

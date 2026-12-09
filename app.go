@@ -459,7 +459,17 @@ func (a *App) SetViewMode(id string, mode string) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
-	if doc == nil || doc.PreviewOnly || doc.LargeEditor || doc.ViewMode == mode {
+	if doc == nil || doc.PreviewOnly || doc.ViewMode == mode || (mode != "viewer" && isReadOnlyPath(doc.Path)) {
+		return
+	}
+	kind := draftKind(doc.Format)
+	if doc.Path != "" {
+		kind = fileKind(doc.Path)
+	}
+	if (mode == "split" || mode == "source") && (kind != "markdown" || doc.LargeEditor) {
+		return
+	}
+	if mode == "viewer" && doc.LargeEditor && kind == "markdown" {
 		return
 	}
 	a.sess.RememberViewMode(doc, mode)

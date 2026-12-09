@@ -33,7 +33,7 @@ export function SourceReadingControls({
 }) {
   return (
     <div className="source-rail source-reading-controls">
-      <fieldset className="source-navigation" aria-label="Scroll source">
+      <fieldset className="source-navigation" aria-label="Scroll document">
         {scrollControls.map(([action, label, Icon]) => (
           <button
             key={action}
