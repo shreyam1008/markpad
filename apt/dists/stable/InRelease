@@ -8,7 +8,7 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: APT repository for markpad
-Date: Wed, 09 Dec 2026 15:29:01 +0000
+Date: Sun, 13 Dec 2026 12:16:17 +0000
 MD5Sum:
  daf4c7c08570687dc3e898208c34aded              467 main/binary-amd64/Packages
  bef99e93c6d67b40cb81662a6abf49b4              359 main/binary-amd64/Packages.gz
@@ -17,15 +17,15 @@ SHA256:
  5dd44ead36a6d170d48f12995da8c86a8e6461bd04bdbd58881f77e6ee6ff7a2              359 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQGzBAEBCAAdFiEENbgN3Y03gf03gf4Yju+lBvr4FAkFAmsZc70ACgkQju+lBvr4
-FAn96wv/ftqxtaYU++hu/rYhJU8BjUUP7jJJe35uR9LrDlz4KKXuCBjKySZMPrR0
-816jfkXs+X6wLHir3YuOn1YTCmy9rQlhKV7aPKPCsxPYm94H/OtYnbZGsN8IGiqf
-osIDjkFX+mUMxhKQMxF+FireTJiduOHRgrHwMzZyTYS2S13dihsjhICEHPt9js2S
-YTtK4opLrsgLUwoIWfguhhDU2xdn1EN8ZexXIti+rO5z5/37ymUCMno2KdG7fFUP
-WXQM3o787WtfnkxrPTuvqUSr9TLpQuNH5tFtX82jYfOflvig24BXcjNbrvbhqjrv
-FG1++nzf/IysWMnd96BnUN4x3mrtUjgvqPuHq6xB3w6fVQ7SDMtPuAg0asCWbT6K
-c+BqySUinEvQ7+WMriqgA19oSK827kPvFW2vcQ0j4w6PrSawHgyHTSUnJUV1texq
-d7Bf+Ry1JNyJsfWLX5UHSImGo+26Qp/E/9pef0nbETnZPWZ9X9YFDmNAj8IqNbBN
-HWv3CZg1
-=d2nN
+iQGzBAEBCAAdFiEENbgN3Y03gf03gf4Yju+lBvr4FAkFAmsejJEACgkQju+lBvr4
+FAnRkgwAtcACJ4v7JoqZt1MPRDh3t83KYj11MBSrF4k2Xldpjx6w/86w3doXKEa3
+pXnowFcDtHnzZL+oEklKFS2+9qN9scYn5FEVwhuYrtFtHF9GKtjo3VArGoggnCLu
+fAG+XU2dR+1Mwe6Mj1GRMWiZi4EHAOHgNrzDS67X4zLJHA2g0jLQtwLTIiauZRIw
+eTtHc5+0QW92UuW2NGNVSOFW3MXrf8/m25802ar/hdIPoFhJBoPeGohPABp49HpZ
+E1wj1LpkswWzbNlQ2ruKfltvlXLWQwu3vASovQVu2hapkDxbE0kJCtPamG75al1i
+GxP0pcSNU0tU5/yTQUwAIFh5r58xmvh3+PPo3cWj/5MjcCzjeUbBkPS8TnDN8/YY
+JpIPe5HtBt6apklkFeTTxugH9fMeA5axFWgwxVyFHLqPQoKiiKtUe0MhQe+7hOJ3
+23PCqqR2GYdsInUT7eoTDFJoT4/j73NjHO3IUoeseVZjcmzPur0RYJC4W1eBGTlP
+RY4hRTmx
+=sPfr
 -----END PGP SIGNATURE-----
