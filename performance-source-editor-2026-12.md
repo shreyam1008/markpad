@@ -344,3 +344,62 @@ Rapid repeated tab shortcuts can select the same next tab while activation is
 pending; the switch benchmarks wait for each activation. A disk-backed
 preview's sparse index still uses file metadata for freshness; an in-place
 rewrite that preserves metadata can require an explicit refresh.
+
+## Selection and editing in v0.15.5
+
+These are medians of three paired runs of v0.15.4 and the 0.15.5 changes,
+alternating which build went first. Both ran on the same Linux/WebKitGTK
+host with an isolated profile, no network, a warm OS file cache and the same
+timing probe. First content measures launch to visible text. Switches measure
+click to visible text after opening the files. Memory is process-tree PSS.
+
+| Reading workload | v0.15.4 | v0.15.5 |
+| --- | ---: | ---: |
+| 13 KB rendered Markdown | 990 ms / 229.9 MiB | 945 ms / 229.8 MiB |
+| 5.06 MiB JSON preview | 934 ms / 241.7 MiB | 917 ms / 243.4 MiB |
+| 128 MiB disk-backed log | 856 ms / 227.2 MiB | 809 ms / 227.1 MiB |
+| Alternate two 3 MiB JSON previews | 39.5 ms / 250.5 MiB | 37.5 ms / 249.5 MiB |
+| Cycle three 3 MiB JSON previews | 51 ms / 255.1 MiB | 50 ms / 257.2 MiB |
+
+For editing, the harness jumped to the last blank line and sent 24 spaces
+with `xdotool` and no inter-key delay. The timer runs from the first
+`beforeinput` through two animation frames after the last input. Every
+recovery draft had to match the original bytes plus exactly 24 spaces.
+These are burst times, not per-key latency or disk save times.
+
+| Editing workload | v0.15.4 burst / settled PSS | v0.15.5 burst / settled PSS |
+| --- | ---: | ---: |
+| 37,000-line TXT | 1,734 ms / 254.5 MiB | 301 ms / 255.6 MiB |
+| 8 MiB JSON | 926 ms / 281.6 MiB | 221 ms / 280.7 MiB |
+| 20 KB JSON | 379 ms / 239.2 MiB | 383 ms / 240.6 MiB |
+| 12 KB log | 301 ms / 238.4 MiB | 256 ms / 237.6 MiB |
+
+The median longest gap between animation frames during the burst fell from
+116 to 15 ms on TXT and 106 to 13 ms on large JSON. On the latter, syntax
+highlighting at the end of the document appeared **10.47 → 4.88 seconds**
+after the burst. The text remained editable during parsing. We sampled
+settled PSS 750 ms after recovery verification and, for large JSON, after
+highlighting returned. At the earlier recovery check, TXT used 6.5 MiB more
+than before; the settled difference was 1.1 MiB. The small JSON burst was
+4 ms slower at the median, within the variation across runs (366–384 ms
+versus 368–416 ms). Three trials cannot resolve differences that small.
+
+The original editor could recount every word between consecutive keys and
+render the shell on key down and up. Status scans on longer documents now
+wait for a pause. The shell observes only the two modifier keys that reveal
+shortcut hints. On a long jump into unparsed JSON, CodeMirror could also
+spend 20 ms synchronously parsing on each edit. The editor defers that work
+until the burst ends, then uses short frame slices alongside the regular
+parser until it reaches the viewport. A separate native test verified syntax
+at both ends, collapse and expand, Undo, Redo and byte-exact saves.
+
+In a separate functional pass the 8 MiB JSON file opened for editing in
+68 ms and saved in 310 ms. The 128 MiB log scrolled with a 4 ms median,
+16 ms maximum frame interval. These are single runs, not paired comparisons.
+
+On the stripped production builds, clicking line 27, column 20 in Viewer,
+switching to Editor and typing one character previously lost the keystroke.
+The new build inserted exactly that character at the clicked offset in both
+TXT and JSON. Select All and Copy immediately after opening the TXT fixture
+returned all 15,680 original bytes instead of a 2,300-byte fragment with UI
+labels. A separate buffered CRLF selection copied all 2,352,000 bytes.

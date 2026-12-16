@@ -48,7 +48,7 @@ through the message window both versions understand.
 
 ## Desktop updates
 
-`updates.go` performs an on-demand, timeout-bounded GitHub stable-release check from Help. It sends no document data. Installer downloads are bounded by the release asset size and checked against its SHA-256 digest before installation. A clean session is required; Windows hands the verified setup to a detached wait-for-exit helper, and Linux updates the current portable executable or package with authorization when needed, then restarts the app. Store-managed installations keep their store update path. Preview selections and Copy Path use the Wails native clipboard; preview keyboard copy also handles webviews that omit DOM clipboard events.
+`updates.go` performs an on-demand, timeout-bounded GitHub stable-release check from Help. It sends no document data. Installer downloads are bounded by the release asset size and checked against its SHA-256 digest before installation. A clean session is required; Windows hands the verified setup to a detached wait-for-exit helper, and Linux updates the current portable executable or package with authorization when needed, then restarts the app. Store-managed installations keep their store update path.
 
 ## Session domain
 
@@ -60,6 +60,11 @@ Session snapshots share file metadata lookups within one bridge call. Draft
 titles stop scanning at the first usable line. The history timeline decodes
 metadata without retaining each version's body; opening a version tries its
 timestamp filename and falls back to the metadata timestamp for older files.
+
+`MarkDirty` flags pending edits in memory, so the native close check cannot
+mistake a stale empty recovery file for a blank editor during the draft delay.
+The title-bar close action and quit confirmation flush pending writes. Restoring
+a saved version also flushes first so the recovery snapshot includes recent edits.
 
 ## File safety
 
@@ -75,6 +80,43 @@ Heading-heavy Markdown can use smaller Marked inputs separated at top-level
 ATX headings. Documents with potential fences, HTML or reference links stay
 on the whole-document parser. Both paths use the same renderer, sanitization
 and preview containment.
+
+### Selection, navigation, and clipboard
+
+`workspace/source-editor.ts` provides the same selection decoration and
+position capture to editable and read-only CodeMirror panes. A directed range,
+scroll snapshot and fold set travel between compatible layouts. Open tabs retain
+these small snapshots in memory. The editor keeps its own undo history across
+mode switches. On Linux, Wails forwards the undo/redo accelerators consumed by
+GTK to the same actions as the toolbar; auxiliary text fields use native undo.
+
+Inactive Undo histories share a budget of eight tabs and one million charged
+characters. The charge includes the saved baseline, draft, textarea snapshots
+and changed CodeMirror ranges. Only the text and history fields survive from
+an editable CodeMirror state; inactive tabs do not keep editor views or syntax
+trees. Restoration checks the path, text and dirty flag. Large promoted buffers
+retain position only when switching tabs.
+
+For ordinary documents of at least 64,000 characters, subsequent word counts
+and Markdown outline scans wait for a 120 ms typing pause. When editing large
+JSON far beyond the parsed region, the parser can pause during a typing burst
+and resume after 180 ms, on a viewport change or on a fold command.
+
+The JSON layout mapper advances through corresponding whitespace runs in
+strings or CodeMirror chunks, keeping duplicate keys and values distinct.
+Markdown textarea offsets use LF; draft and clipboard text use the file's
+line separator. `preview/navigation.ts` maps rendered text runs to source
+positions on demand. Find paints a CSS highlight while the input has focus
+and creates a native selection when the user closes Find.
+
+`ClipboardFeedback` reports copy and cut results in a transient live region.
+CodeMirror owns source copy and cut, including text outside its DOM viewport.
+The preview header carries the file's first line separator for copying;
+display positions and JSON folds continue to use single-LF offsets.
+`preview/clipboard.ts` handles rendered selections and reconstructs disk-backed
+ranges from loaded source rows. Selection copies prefer the webview copy event
+on Linux: writing both GTK clipboards through the native bridge can clear the
+selection. Whole-file and path commands use the native clipboard.
 
 ## Large text and source editing
 
@@ -108,7 +150,7 @@ Local incremental grammars provide syntax highlighting and folding for JSONC,
 Markdown, YAML, TOML, JavaScript, and TypeScript in eligible buffered previews
 and source editors. Strict JSON uses its tokenizer and Go ranges in previews
 and the incremental JSON grammar in editors. Ordinary Markdown has a separate
-read-only **Source** view with its own in-session reading position. Source falls
+read-only **Source** view that shares text positions with Editor. Source falls
 back to plain text when nonblank lines or blocks exceed the parser budget
 (2,048 or 8,192 UTF-16 code units, respectively). All parsing runs offline.
 
