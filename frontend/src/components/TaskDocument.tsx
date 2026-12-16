@@ -1,7 +1,6 @@
 /* oxlint-disable jsx-a11y/no-noninteractive-tabindex -- Cards receive focus for Shift+F10 and the standard keyboard context menu. */
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { writeClipboard } from "../preview/clipboard";
 import { setTaskColor, type TaskColors } from "../workspace/task-colors";
 import {
   addTask,
@@ -24,6 +23,7 @@ import {
   type TaskPatch,
   type TaskItem,
 } from "../workspace/tasks";
+import { useCopyText } from "./ClipboardFeedback";
 import {
   Kanban,
   ListTodo,
@@ -93,10 +93,10 @@ function TaskCard({
   query: string;
 }) {
   const colors = useContext(TaskColorContext);
+  const copyText = useCopyText();
   const cardColor = useTaskColor("categories", task.category);
   const [context, setContext] = useState<{ x: number; y: number } | null>(null);
   const [contextMove, setContextMove] = useState(false);
-  const [actionError, setActionError] = useState("");
   const [editing, setEditing] = useState(false),
     [title, setTitle] = useState(task.title),
     [tags, setTags] = useState(task.tags),
@@ -200,11 +200,6 @@ function TaskCard({
         setOver(false);
       }}
     >
-      {actionError && (
-        <p role="alert" className="task-error">
-          {actionError}
-        </p>
-      )}
       {context && (
         <TaskPopup
           anchor={editButton}
@@ -266,9 +261,7 @@ function TaskCard({
                 type="button"
                 className="task-menu-option"
                 onClick={() => {
-                  void writeClipboard(task.title).catch((reason) =>
-                    setActionError(reason instanceof Error ? reason.message : String(reason)),
-                  );
+                  void copyText(task.title, "Copied task title");
                   setContext(null);
                 }}
               >

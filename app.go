@@ -184,8 +184,9 @@ func (a *App) unsavedDocumentCount() int {
 	dirty := 0
 	for _, doc := range a.sess.Documents {
 		if doc != nil && doc.Dirty {
-			// Skip prompting for empty drafts or unmodified default drafts
-			if doc.Path == "" && a.store != nil {
+			// Between MarkDirty and the debounced draft write, the recovery
+			// file may still be empty even though the user has started typing.
+			if doc.Path == "" && !doc.DraftPending && a.store != nil {
 				content, err := a.store.ReadDraft(doc)
 				if err == nil && session.IsDefaultDraftContent(content) {
 					continue
@@ -541,6 +542,7 @@ func (a *App) UpdateContent(id string, content string, dirty bool) error {
 	if err := a.store.SaveIfChanged(a.sess); err != nil {
 		return fmt.Errorf("persist updated document: %w", err)
 	}
+	doc.DraftPending = false
 	return nil
 }
 
@@ -549,6 +551,7 @@ func (a *App) MarkDirty(id string) {
 	defer a.contentMu.Unlock()
 	if doc := a.sess.Find(id); doc != nil && !readOnlyDocument(doc) {
 		doc.Dirty = true
+		doc.DraftPending = true
 	}
 }
 
@@ -560,6 +563,7 @@ func (a *App) RevertContent(id string, content string, dirty bool) SessionState 
 		return a.sessionStateLocked()
 	}
 	doc.Dirty = dirty
+	doc.DraftPending = false
 	doc.UpdatedAt = time.Now()
 	if doc.Path == "" {
 		doc.Title = session.TitleFromContent(content, "")

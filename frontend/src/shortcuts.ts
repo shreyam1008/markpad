@@ -20,6 +20,7 @@ export type ShortcutAction =
   | "rename"
   | "delete"
   | "find"
+  | "line"
   | "undo"
   | "redo"
   | "formatbold"
@@ -170,7 +171,15 @@ export const SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
     "find",
     "Navigation",
     "Find in file",
-    "Search inside the current editable file.",
+    "Search the current document or preview.",
+  ),
+  shortcut(
+    "navigation.line",
+    "Mod+G",
+    "line",
+    "Navigation",
+    "Go to line",
+    "Focus the line number field in a numbered view.",
   ),
   shortcut(
     "navigation.history",
@@ -183,6 +192,10 @@ export const SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
 
   shortcut("edit.undo", "Mod+Z", "undo", "Edit", "Undo", "Undo the last edit."),
   shortcut("edit.redo", "Mod+Shift+Z", "redo", "Edit", "Redo", "Redo the last undone edit."),
+  shortcut("edit.redo-y", "Control+Y", "redo", "Edit", "Redo", "Redo the last undone edit.", {
+    commandId: "edit.redo",
+    showInSettings: false,
+  }),
   shortcut(
     "edit.bold",
     "Mod+B",
@@ -335,6 +348,15 @@ export function createHotkeyDefinitions(
     hotkey: definition.hotkey,
     callback: () => invoke(definition.action),
     options: {
+      // Intercept the file command before CodeMirror deletes the selected
+      // text. Search, rename and task fields still own word deletion.
+      capture: definition.action === "delete",
+      enabled:
+        definition.action === "delete"
+          ? () => !document.activeElement?.matches("input, textarea:not(#editor)")
+          : true,
+      // A CodeMirror history binding may already have handled the press.
+      ignoreDefaultPrevented: definition.action === "undo" || definition.action === "redo",
       ignoreInputs: false,
       stopPropagation: definition.action !== "dismiss",
       meta: {

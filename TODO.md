@@ -1,5 +1,11 @@
 # TODO
 
+## 0.15.5 — Selection and editing
+
+- [x] Keep selections visible, confirm copying and carry the current position into Editor.
+- [x] Fix Markdown block indentation and formatting, rendered Find, tab Undo and recovery on exit.
+- [x] Reduce typing latency in large text and JSON and check syntax, folding and saved bytes.
+
 ## 0.15.4 — Text and JSON views
 
 - [x] Use numbered Editor and read-only Viewer for TXT and JSON, with line jumps, find, and shared page and zoom controls.

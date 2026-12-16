@@ -1,6 +1,5 @@
-import { useEffect, useRef } from "react";
-
 import { PRODUCT_NAME } from "../brand";
+import { useDialogFocus } from "../ui/dialog-focus";
 import { Trash2 } from "./icons";
 
 export interface DeleteTarget {
@@ -20,11 +19,7 @@ interface Props {
 }
 
 export function DeleteDialog({ target, busy, error, onCancel, onConfirm }: Props) {
-  const cancel = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (target) requestAnimationFrame(() => cancel.current?.focus());
-  }, [target]);
+  const dialog = useDialogFocus(!!target, onCancel, busy);
 
   if (!target) return null;
   const permanent = target.kind === "file";
@@ -39,6 +34,7 @@ export function DeleteDialog({ target, busy, error, onCancel, onConfirm }: Props
         onClick={busy ? undefined : onCancel}
       />
       <section
+        ref={dialog}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="delete-title"
@@ -60,13 +56,7 @@ export function DeleteDialog({ target, busy, error, onCancel, onConfirm }: Props
         </div>
         {error ? <p className="delete-error">{error}</p> : null}
         <div className="delete-actions">
-          <button
-            ref={cancel}
-            type="button"
-            className="confirm-btn"
-            disabled={busy}
-            onClick={onCancel}
-          >
+          <button type="button" className="confirm-btn" disabled={busy} onClick={onCancel}>
             Cancel
           </button>
           <button

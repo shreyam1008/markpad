@@ -123,3 +123,32 @@ func TestUnsavedDocumentCountIgnoresEmptyDrafts(t *testing.T) {
 		t.Fatalf("unsaved document count = %d, want 2", got)
 	}
 }
+
+func TestFirstEditProtectsNewDraftBeforeRecoveryWrite(t *testing.T) {
+	store, err := session.NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{store: store, sess: sess}
+	empty := sess.Active()
+	if empty.Dirty || app.beforeClose() {
+		t.Fatal("a new blank editor should not prompt")
+	}
+	if content, err := app.GetActiveContent(); err != nil || content != "" {
+		t.Fatalf("expected empty editor: %q, %v", content, err)
+	}
+	app.MarkDirty(empty.ID)
+	if !app.beforeClose() {
+		t.Fatal("expected a pending edit to block closing")
+	}
+	if err := app.UpdateContent(empty.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	if app.beforeClose() {
+		t.Fatal("an acknowledged empty draft should stop prompting")
+	}
+}

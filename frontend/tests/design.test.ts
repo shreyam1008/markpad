@@ -231,12 +231,11 @@ describe("design contract", () => {
     expect(workbench).toContain("gap: var(--mp-space-4)");
     expect(dialog).toContain('role="alertdialog"');
     expect(dialog).toContain('aria-describedby="close-dialog-description"');
-    expect(dialog).toContain("requestAnimationFrame");
+    expect(dialog).toContain("useDialogFocus");
     expect(workbench).toContain(".quit-actions {");
     expect(workbench).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
     expect(quitDialog).toContain('role="alertdialog"');
-    expect(quitDialog).toContain('event.key === "Escape"');
-    expect(quitDialog).toContain("requestAnimationFrame");
+    expect(quitDialog).toContain("useDialogFocus");
     expect(quitDialog).toContain("<AlertTriangle />");
     expect(dialog).toContain("<Save />");
     expect(app).toContain('runtime.EventsOn("app:quit-requested"');

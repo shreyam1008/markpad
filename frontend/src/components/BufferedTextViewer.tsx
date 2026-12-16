@@ -1,14 +1,7 @@
-import { defaultKeymap } from "@codemirror/commands";
-import {
-  foldEffect,
-  foldGutter,
-  foldKeymap,
-  foldedRanges,
-  foldService,
-  unfoldAll,
-} from "@codemirror/language";
+import { defaultKeymap, selectAll } from "@codemirror/commands";
+import { foldGutter, foldKeymap, foldState, foldService, unfoldAll } from "@codemirror/language";
 import { Compartment, EditorState, type Text } from "@codemirror/state";
-import { drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from "react";
 
 import {
@@ -18,7 +11,9 @@ import {
   revealSourceRange,
   scrollSourceView,
   sourceReadingKeymap,
-  type SourceRange,
+  sourceSelection,
+  sourceLocation,
+  type SourceLocation,
   type SourceScroll,
 } from "../workspace/source-editor";
 import type { TextFold } from "../workspace/text-preview";
@@ -29,14 +24,6 @@ import {
   languageHasSourceFolds,
   loadCodeLanguage,
 } from "./CodeEditor";
-
-export interface BufferedPosition {
-  top: number;
-  left: number;
-  anchor: number;
-  head: number;
-  folds: SourceRange[];
-}
 
 export interface BufferedTextHandle {
   find(
@@ -49,16 +36,20 @@ export interface BufferedTextHandle {
   collapseSections(): void;
   expandAll(): void;
   focus(): void;
+  select(): void;
+  location(jsonTarget?: string | Text): SourceLocation | undefined;
+  readSelection(): string;
 }
 
 interface Props {
   content: Text;
+  lineBreak?: string;
   path: string;
   folds: readonly TextFold[];
   plain?: boolean;
   textSize: number;
-  position?: BufferedPosition;
-  onLeave(position: BufferedPosition): void;
+  position?: SourceLocation;
+  onLeave(position: SourceLocation): void;
 }
 
 function visibleStart(view: EditorView): number {
@@ -85,7 +76,7 @@ function findInBuffer(
 }
 
 export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function BufferedTextViewer(
-  { content, path, folds, plain = false, textSize, position, onLeave },
+  { content, lineBreak = "\n", path, folds, plain = false, textSize, position, onLeave },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -104,6 +95,7 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
     const rangesByLine = new Map(folds.map((range) => [range.line, range]));
     const folding = folds.length > 0 || (!plain && languageHasSourceFolds(path));
     const saved = initialPosition.current;
+    const folded = saved?.folds;
     const clamp = (pos: number) => Math.min(pos, content.length);
     const state = EditorState.create({
       doc: content,
@@ -114,8 +106,9 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
         codeReaderTheme,
         codeSyntaxHighlighting,
         lineNumbers(),
-        drawSelection(),
+        sourceSelection,
         EditorState.readOnly.of(true),
+        EditorState.lineSeparator.of(lineBreak),
         EditorView.editable.of(false),
         EditorView.contentAttributes.of({
           tabindex: "0",
@@ -127,6 +120,7 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
         keymap.of(sourceReadingKeymap),
         keymap.of(folding ? [...defaultKeymap, ...foldKeymap] : defaultKeymap),
         ...(folding ? [foldGutter()] : []),
+        ...(folded?.size ? [foldState.init(() => folded)] : []),
         ...(folds.length
           ? [
               foldService.of(
@@ -136,40 +130,24 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
           : []),
       ],
     });
-    const view = new EditorView({ state, parent: host.current });
+    const view = new EditorView({
+      state,
+      parent: host.current,
+      scrollTo:
+        saved?.scroll ?? (saved && EditorView.scrollIntoView(clamp(saved.head), { y: "center" })),
+    });
     editor.current = view;
     const loaded = plain ? undefined : loadCodeLanguage(path);
     void loaded?.then((extension) => {
       if (extension && editor.current === view)
         view.dispatch({ effects: language.reconfigure(extension) });
     });
-    let frame = 0;
-    if (saved) {
-      const effects = saved.folds.map((range) => foldEffect.of(range));
-      view.dispatch({
-        effects: [...effects, EditorView.scrollIntoView(clamp(saved.top), { y: "start" })],
-      });
-      frame = requestAnimationFrame(() => {
-        view.scrollDOM.scrollLeft = saved.left;
-      });
-    }
     return () => {
-      cancelAnimationFrame(frame);
-      const ranges: SourceRange[] = [];
-      foldedRanges(view.state).between(0, view.state.doc.length, (from, to) => {
-        ranges.push({ from, to });
-      });
-      leave.current({
-        top: visibleStart(view),
-        left: view.scrollDOM.scrollLeft,
-        anchor: view.state.selection.main.anchor,
-        head: view.state.selection.main.head,
-        folds: ranges,
-      });
+      leave.current(sourceLocation(view));
       editor.current = null;
       view.destroy();
     };
-  }, [content, folds, path, plain]);
+  }, [content, folds, lineBreak, path, plain]);
 
   useImperativeHandle(
     ref,
@@ -206,6 +184,18 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
       },
       focus() {
         editor.current?.focus();
+      },
+      select() {
+        if (!editor.current) return;
+        editor.current.focus();
+        selectAll(editor.current);
+      },
+      location(jsonTarget) {
+        return editor.current ? sourceLocation(editor.current, jsonTarget) : undefined;
+      },
+      readSelection() {
+        const state = editor.current?.state;
+        return state?.sliceDoc(state.selection.main.from, state.selection.main.to) ?? "";
       },
     }),
     [folds],

@@ -7,8 +7,7 @@ import type { HistoryEntry, NoteInfo } from "../workspace/types";
 import { ArrowLeft, ChevronRight, Clock3, X } from "./icons";
 
 interface Props {
-  open: boolean;
-  note?: NoteInfo;
+  note: NoteInfo;
   currentContent(): string;
   onClose(): void;
   onRestore(timestamp: string): Promise<void>;
@@ -46,61 +45,54 @@ function sourceLabel(source: string) {
   }
 }
 
-export function HistoryPanel({ open, note, currentContent, onClose, onRestore, onStatus }: Props) {
+export function HistoryPanel({ note, currentContent, onClose, onRestore, onStatus }: Props) {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [selected, setSelected] = useState<HistoryEntry>();
   const [snapshot, setSnapshot] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState("");
-  const request = useRef(0);
+  const request = useRef<symbol>(undefined);
 
   useEffect(() => {
-    if (!open || !note?.id) return;
-    let cancelled = false;
-    const currentRequest = ++request.current;
-    setSelected(undefined);
-    setSnapshot("");
-    setEntries([]);
-    setError("");
-    setLoading(true);
+    const currentRequest = Symbol();
+    request.current = currentRequest;
     client
       .history(note.id)
       .then((next) => {
-        if (!cancelled && request.current === currentRequest) setEntries(next);
+        if (request.current === currentRequest) setEntries(next);
       })
       .catch((cause) => {
-        if (cancelled || request.current !== currentRequest) return;
+        if (request.current !== currentRequest) return;
         const message = `History failed: ${String(cause)}`;
         setError(message);
         onStatus(message);
       })
       .finally(() => {
-        if (!cancelled && request.current === currentRequest) setLoading(false);
+        if (request.current === currentRequest) setLoading(false);
       });
     return () => {
-      cancelled = true;
+      request.current = undefined;
     };
-  }, [note?.id, onStatus, open]);
+  }, [note.id, onStatus]);
 
-  const liveContent = open ? currentContent() : "";
+  const liveContent = selected ? currentContent() : "";
   const diff = useMemo(
     () => (selected && !snapshotLoading ? diffLines(liveContent, snapshot) : []),
     [liveContent, selected, snapshot, snapshotLoading],
   );
   const summary = useMemo(() => summarizeDiff(diff), [diff]);
 
-  if (!open) return null;
-
   const selectEntry = async (entry: HistoryEntry) => {
-    const currentRequest = ++request.current;
+    const currentRequest = Symbol();
+    request.current = currentRequest;
     setSelected(entry);
     setSnapshot("");
     setError("");
     setSnapshotLoading(true);
     try {
-      const content = await client.historyContent(note?.id ?? "", entry.timestamp);
+      const content = await client.historyContent(note.id, entry.timestamp);
       if (request.current === currentRequest) setSnapshot(content);
     } catch (cause) {
       if (request.current !== currentRequest) return;
@@ -117,6 +109,8 @@ export function HistoryPanel({ open, note, currentContent, onClose, onRestore, o
     setRestoring(true);
     try {
       await onRestore(selected.timestamp);
+    } catch (cause) {
+      onStatus(`Restore failed: ${String(cause)}`);
     } finally {
       setRestoring(false);
     }
@@ -146,7 +140,7 @@ export function HistoryPanel({ open, note, currentContent, onClose, onRestore, o
             aria-label="Back to version history"
             title="Back to version history"
             onClick={() => {
-              request.current++;
+              request.current = undefined;
               setSelected(undefined);
               setSnapshot("");
               setError("");

@@ -1,7 +1,8 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- command palettes use the ARIA combobox/listbox pattern rather than native select semantics. */
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 import { fuzzyMatch, rankPaletteFiles } from "../commands";
+import { useDialogFocus } from "../ui/dialog-focus";
 import type { NoteInfo } from "../workspace/types";
 import { FileBadge } from "./FileBadge";
 import { Search, SquarePen } from "./icons";
@@ -60,7 +61,7 @@ function Highlight({ value, indices }: { value: string; indices: number[] }) {
 export function CommandPalette({ scope, notes, activeId, actions, onClose, onActivate }: Props) {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
+  const dialog = useDialogFocus<HTMLDialogElement>(true, onClose);
 
   const results = useMemo(() => {
     const commandPrefix = query.trimStart().startsWith(">");
@@ -104,11 +105,6 @@ export function CommandPalette({ scope, notes, activeId, actions, onClose, onAct
   }, [actions, activeId, query, notes, onActivate, scope]);
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => input.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  useEffect(() => {
     if (!results[selection]) return;
     const frame = requestAnimationFrame(() => {
       document.getElementById(`command-result-${selection}`)?.scrollIntoView({ block: "nearest" });
@@ -129,7 +125,14 @@ export function CommandPalette({ scope, notes, activeId, actions, onClose, onAct
   };
 
   return (
-    <dialog open id="command-overlay" className="command-overlay" aria-label="Command palette">
+    <dialog
+      ref={dialog}
+      open
+      id="command-overlay"
+      className="command-overlay"
+      aria-modal="true"
+      aria-label="Command palette"
+    >
       <button
         type="button"
         tabIndex={-1}
@@ -141,7 +144,7 @@ export function CommandPalette({ scope, notes, activeId, actions, onClose, onAct
         <div className="command-search-row">
           <Search className="command-search-icon" />
           <input
-            ref={input}
+            data-dialog-focus
             className="command-input"
             placeholder={searchLabel}
             aria-label={searchLabel}
@@ -169,10 +172,6 @@ export function CommandPalette({ scope, notes, activeId, actions, onClose, onAct
               if (event.key === "Enter" && results[selection]) {
                 event.preventDefault();
                 void run(results[selection]);
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                onClose();
               }
             }}
           />

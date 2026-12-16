@@ -24,6 +24,7 @@ interface Props {
   onSettings?(): void;
   onMore?(): void;
   onHelp?(): void;
+  onClose?(): void;
 }
 
 export function AppTitlebar({
@@ -34,6 +35,7 @@ export function AppTitlebar({
   onSettings,
   onMore,
   onHelp,
+  onClose,
 }: Props) {
   const [maximised, setMaximised] = useState(false);
 
@@ -47,9 +49,12 @@ export function AppTitlebar({
   }, []);
 
   useEffect(() => {
-    void syncWindowState();
+    const frame = requestAnimationFrame(() => void syncWindowState());
     window.addEventListener("resize", syncWindowState);
-    return () => window.removeEventListener("resize", syncWindowState);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", syncWindowState);
+    };
   }, [syncWindowState]);
 
   const toggleMaximise = useCallback(() => {
@@ -178,7 +183,11 @@ export function AppTitlebar({
           className="window-control window-control-close"
           title="Close"
           aria-label="Close window"
-          onClick={() => window.runtime?.Quit?.()}
+          onMouseDown={(event) => {
+            if (document.activeElement?.matches("textarea#editor, .cm-content"))
+              event.preventDefault();
+          }}
+          onClick={onClose ?? (() => window.runtime?.Quit?.())}
         >
           <WindowClose />
         </button>

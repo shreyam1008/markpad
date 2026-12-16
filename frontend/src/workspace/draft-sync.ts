@@ -24,7 +24,11 @@ class ValueSync<T> {
     return pending;
   }
 
-  // MarkDirty, Save and Revert also mutate the backend. Invalidate both before
+  isCurrent(value: T) {
+    return this.same(this.acknowledged, value);
+  }
+
+  // MarkDirty and Save also mutate the backend. Invalidate both before
   // queueing and at execution, so an earlier in-flight write cannot hide them.
   mutate<T>(operation: () => Promise<T>): Promise<T> {
     this.acknowledged = undefined;
@@ -54,14 +58,14 @@ class ValueSync<T> {
     while (true) {
       const pending = this.enqueue(async () => {
         const draft = current();
-        if (this.same(this.acknowledged, draft)) return false;
+        if (this.isCurrent(draft)) return false;
         await this.write(draft);
         this.acknowledged = draft;
         return true;
       });
       changed = (await pending) || changed;
       // Include edits and backend mutations made while the bridge was awaiting.
-      if (this.tail === pending && this.same(this.acknowledged, current())) return changed;
+      if (this.tail === pending && this.isCurrent(current())) return changed;
     }
   }
 }

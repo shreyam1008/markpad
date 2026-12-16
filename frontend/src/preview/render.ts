@@ -40,7 +40,7 @@ import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { marked, type Tokens } from "marked";
 
-import { fileExtension } from "../workspace/documents";
+import { fileExtension, headingID } from "../workspace/documents";
 import { containHighlightedCode } from "./code-blocks";
 import { exceedsHighlightLimit } from "./text-blocks";
 
@@ -96,12 +96,7 @@ const renderer = new marked.Renderer();
 
 renderer.heading = function (token: Tokens.Heading) {
   const body = this.parser.parseInline(token.tokens);
-  const id = token.text
-    .toLowerCase()
-    .replace(/<[^>]+>/g, "")
-    .replace(/[^\w\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-");
+  const id = headingID(token.text);
   return `<h${token.depth} id="${id}">${body}</h${token.depth}>\n`;
 };
 

@@ -10,6 +10,21 @@ Quillpane uses Go, Wails and the OS WebView. Go embeds only the generated produc
 
 See [task planning and calendar](docs/tasks-release-design-2026-09.md) for earlier sizes, and the [badge/shared-renderer follow-up](docs/performance-followup-2026-09.md) for large-code measurements.
 
+## Quillpane 0.15.5, 2026-12-16
+
+The stripped local Linux amd64 build is **19,207,328 B** (+28,672 B
+against the local 0.15.4 build). The entry is **1,496,089 B** of JavaScript
+and **172,710 B** of CSS. The deferred diagram script remains **5,606,737 B**.
+There are no new dependencies.
+
+Three paired WebKitGTK trials against v0.15.4 measured **990 → 945 ms** to
+first content for a 13 KB Markdown note, **934 → 917 ms** for a 5.06 MiB JSON
+preview and **856 → 809 ms** for a 128 MiB disk-backed log. Warm switches
+between two 3 MiB JSON buffers took **39.5 → 37.5 ms**. A 24-key burst
+took **1,734 → 301 ms** in 37,000-line TXT, **926 → 221 ms** in 8 MiB JSON
+and **379 → 383 ms** in 20 KB JSON. See the
+[editing and memory measurements](docs/performance-source-editor-2026-12.md#selection-and-editing-in-v0155).
+
 ## Quillpane 0.15.4, 2026-12-09
 
 The stripped local Linux amd64 build is **19,178,656 B** (+4,096 B).

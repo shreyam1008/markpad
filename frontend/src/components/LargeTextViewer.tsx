@@ -4,7 +4,7 @@ import type { TextMatch } from "../../bindings/markpad/models";
 import { writeClipboard } from "../preview/clipboard";
 import { client } from "../workspace/client";
 import { formatBytes } from "../workspace/documents";
-import { markdownSyntaxNotice } from "../workspace/source-editor";
+import { markdownSyntaxNotice, type SourceLocation } from "../workspace/source-editor";
 import type {
   TextFold,
   TextPreviewCache,
@@ -12,11 +12,8 @@ import type {
   TextPreviewLayout,
 } from "../workspace/text-preview";
 import type { NoteInfo, SessionState } from "../workspace/types";
-import {
-  BufferedTextViewer,
-  type BufferedPosition,
-  type BufferedTextHandle,
-} from "./BufferedTextViewer";
+import { BufferedTextViewer, type BufferedTextHandle } from "./BufferedTextViewer";
+import { useCopyFeedback } from "./ClipboardFeedback";
 import { DiskTextViewer, type DiskPosition, type DiskTextHandle } from "./DiskTextViewer";
 import { FindBar } from "./FindBar";
 import { Code2, Copy, ExternalLink, Pencil, RefreshCw } from "./icons";
@@ -29,7 +26,7 @@ export interface TextPreviewMemory {
   layout: TextPreviewLayout;
   revision: number;
   cacheKey?: string;
-  buffers: Partial<Record<"source" | "indent", BufferedPosition>>;
+  buffers: Partial<Record<"source" | "indent", SourceLocation>>;
   disk?: DiskPosition;
 }
 
@@ -40,7 +37,11 @@ interface Props {
   textSize: number;
   findOpen: boolean;
   onCloseFind(): void;
-  onDocument(session: SessionState, status: string): Promise<void>;
+  onDocument(
+    session: SessionState,
+    status: string,
+    locate?: (content: string) => SourceLocation | undefined,
+  ): Promise<void>;
   onStats(stats: string): void;
   onStatus(status: string): void;
   onTextZoom(direction: number): void;
@@ -59,7 +60,12 @@ export function LargeTextViewer({
   onTextZoom,
 }: Props) {
   const { id, path } = note;
-  const [opened, setOpened] = useState<{ preview: TextPreviewData; saved: TextPreviewMemory }>();
+  const reportCopy = useCopyFeedback();
+  const [opened, setOpened] = useState<{
+    preview: TextPreviewData;
+    saved: TextPreviewMemory;
+    location?: SourceLocation;
+  }>();
   const { preview, saved } = opened ?? {};
   const [busy, setBusy] = useState<Operation>();
   const [error, setError] = useState("");
@@ -126,7 +132,11 @@ export function LargeTextViewer({
         };
         cache.remember(id, mode, result);
         memory.current.set(id, saved);
-        setOpened({ preview: result, saved });
+        const location =
+          sameSource && result.document && !refresh
+            ? buffer.current?.location(result.document)
+            : undefined;
+        setOpened({ preview: result, saved, location });
         setWindowError("");
         setRowCount(undefined);
         setMatch(undefined);
@@ -157,6 +167,11 @@ export function LargeTextViewer({
   }, [id, memory, path, read]);
 
   useEffect(() => {
+    if (!preview || document.activeElement?.matches("input, textarea")) return;
+    (buffer.current ?? disk.current)?.focus();
+  }, [preview]);
+
+  useEffect(() => {
     if (!preview?.firstRows) return;
     const request = new AbortController();
     void client.indexText(id, preview.revision, request.signal).then(
@@ -183,7 +198,7 @@ export function LargeTextViewer({
   }, [findOpen, finish]);
 
   const rememberBuffer = useCallback(
-    (position: BufferedPosition) => {
+    (position: SourceLocation) => {
       const entry = memory.current.get(id);
       if (entry && entry.revision === revision && entry.cacheKey === cacheKey) {
         memory.current.set(id, { ...entry, buffers: { ...entry.buffers, [layout]: position } });
@@ -274,7 +289,11 @@ export function LargeTextViewer({
     onStatus("Loading file for editing…");
     try {
       const session = await client.editTextPreview(id);
-      if (!active.signal.aborted) await onDocument(session, "Large file loaded for editing");
+      if (!active.signal.aborted) {
+        await onDocument(session, "Large file loaded for editing", (content) =>
+          buffer.current?.location(preview?.indented ? content : undefined),
+        );
+      }
     } catch (error) {
       if (!active.signal.aborted) {
         setError(String(error));
@@ -293,13 +312,19 @@ export function LargeTextViewer({
         await client.copyOriginalText(id, preview.revision, active.signal);
       } else {
         const text = disk.current?.visibleText();
-        if (text == null) throw new Error("Wait for the visible lines to load before copying.");
+        if (!text) throw new Error("Wait for the visible lines to load before copying.");
         await writeClipboard(text);
       }
-      if (!active.signal.aborted)
-        onStatus(buffered ? "Copied original file text" : "Copied visible source");
+      if (!active.signal.aborted) {
+        const message = buffered ? "Copied original file text" : "Copied visible source";
+        onStatus(message);
+        reportCopy(message);
+      }
     } catch (error) {
-      if (!active.signal.aborted) setError(String(error));
+      if (!active.signal.aborted) {
+        setError(String(error));
+        reportCopy("Could not copy text. Please try again.", true);
+      }
     } finally {
       finish(active);
     }
@@ -414,11 +439,12 @@ export function LargeTextViewer({
             key={`${revision}-${layout}-${cacheKey}`}
             ref={buffer}
             content={preview.document}
+            lineBreak={preview.lineBreak}
             folds={folds}
             plain={markdownLimited}
             path={path}
             textSize={textSize}
-            position={saved?.buffers[layout]}
+            position={opened?.location ?? saved?.buffers[layout]}
             onLeave={rememberBuffer}
           />
         )}
@@ -448,6 +474,12 @@ export function LargeTextViewer({
         textSize={textSize}
         onTextZoom={onTextZoom}
         onScroll={(action) => (buffer.current ?? disk.current)?.scroll(action)}
+        onSelectAll={() => {
+          if (buffer.current) buffer.current.select();
+          else if (disk.current?.selectVisible()) onStatus("Selected visible lines only");
+          else onStatus("Wait for the visible lines to load before selecting.");
+        }}
+        readSelection={() => (buffer.current ?? disk.current)?.readSelection() ?? ""}
         disabled={!buffered && rowCount === undefined}
       />
     </div>

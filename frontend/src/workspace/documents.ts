@@ -173,16 +173,40 @@ export function fileBadge(path = "", kind = ""): string {
   return extension ? extension.slice(0, 4).toUpperCase() : "CODE";
 }
 
+export function headingID(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/<[^>]+>/g, "")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-");
+}
+
 export function outlineFromMarkdown(content: string): OutlineItem[] {
   const result: OutlineItem[] = [];
+  let fence = "";
   let start = 0;
   let line = 0;
   while (start < content.length) {
     const newline = content.indexOf("\n", start);
     const end = newline < 0 ? content.length : newline;
-    if (content.charCodeAt(start) === 35) {
-      const match = /^(#{1,6})\s+(.+?)\s*#*$/.exec(content.slice(start, end).replace(/\r$/, ""));
-      if (match) result.push({ level: match[1].length, text: match[2], line });
+    let first = start;
+    while (first < start + 3 && content[first] === " ") first++;
+    if (content[first] === "`" || content[first] === "~") {
+      const row = content.slice(first, end);
+      const marker = /^(?:`{3,}|~{3,})/.exec(row)?.[0];
+      if (marker) {
+        const rest = row.slice(marker.length);
+        if (fence) {
+          if (marker.startsWith(fence) && !rest.trim()) fence = "";
+        } else if (marker[0] !== "`" || !rest.includes("`")) fence = marker;
+      }
+    } else if (!fence && content[first] === "#") {
+      const match = /^(#{1,6})[ \t]+(.+)/.exec(content.slice(first, end).trimEnd());
+      if (match) {
+        const text = match[2].replace(/[ \t]#+$/, "").trimEnd();
+        result.push({ level: match[1].length, text, line });
+      }
     }
     start = end + 1;
     line++;

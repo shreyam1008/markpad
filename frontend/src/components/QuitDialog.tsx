@@ -1,6 +1,5 @@
-import { useEffect, useRef } from "react";
-
 import { PRODUCT_NAME } from "../brand";
+import { useDialogFocus } from "../ui/dialog-focus";
 import { AlertTriangle } from "./icons";
 
 interface Props {
@@ -10,36 +9,7 @@ interface Props {
 }
 
 export function QuitDialog({ dirtyCount, onCancel, onDiscard }: Props) {
-  const dialog = useRef<HTMLElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    requestAnimationFrame(() => cancel.current?.focus());
-
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCancel();
-        return;
-      }
-      if (event.key !== "Tab") return;
-
-      const buttons = dialog.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
-      if (!buttons?.length) return;
-      const first = buttons[0];
-      const last = buttons[buttons.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener("keydown", keydown);
-    return () => window.removeEventListener("keydown", keydown);
-  }, [onCancel]);
+  const dialog = useDialogFocus(true, onCancel);
 
   const subject = dirtyCount === 1 ? "1 file has" : `${dirtyCount} files have`;
 
@@ -62,7 +32,7 @@ export function QuitDialog({ dirtyCount, onCancel, onDiscard }: Props) {
           {PRODUCT_NAME} will keep recovery drafts, but it will not update your files.
         </p>
         <div className="close-actions quit-actions">
-          <button ref={cancel} type="button" className="confirm-btn" onClick={onCancel}>
+          <button type="button" className="confirm-btn" onClick={onCancel}>
             Cancel
           </button>
           <button type="button" className="confirm-btn danger" onClick={onDiscard}>

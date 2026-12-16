@@ -45,6 +45,7 @@ type TextPreview struct {
 	Size            int64      `json:"size"`
 	EditLimit       int64      `json:"editLimit"`
 	CacheKey        string     `json:"cacheKey,omitempty"`
+	LineBreak       string     `json:"lineBreak,omitempty"`
 	MarkdownLimited bool       `json:"markdownLimited,omitempty"`
 	unchanged       bool
 }
@@ -95,7 +96,7 @@ func (a *App) prepareTextPreview(ctx context.Context, id, layout string, refresh
 		}
 		digest := sha256.Sum256(data)
 		preview.CacheKey = previewCacheKey(preview.Revision, digest[:])
-		data = normalizePreviewLines(data)
+		data, preview.LineBreak = normalizePreviewLines(data)
 		if isJSON {
 			data = prepareJSONPreview(data, layout, &preview)
 		}
@@ -312,13 +313,20 @@ func readPreviewBuffer(file io.ReaderAt, size int64) ([]byte, error) {
 	return data, nil
 }
 
-func normalizePreviewLines(data []byte) []byte {
+func normalizePreviewLines(data []byte) ([]byte, string) {
 	first := bytes.IndexByte(data, '\r')
 	if first < 0 {
-		return data
+		return data, "\n"
 	}
-	// This is an owned preview buffer. Compact it in place; clipboard and
-	// editing read the original file separately.
+	// The display and fold offsets use LF. Remember the first separator for
+	// copying selections, just as ordinary editors do. Copy original still
+	// reads the unchanged file, including any mixture of line endings.
+	separator := "\r"
+	if bytes.IndexByte(data[:first], '\n') >= 0 {
+		separator = "\n"
+	} else if first+1 < len(data) && data[first+1] == '\n' {
+		separator = "\r\n"
+	}
 	normalized := data[:first]
 	for i := first; i < len(data); i++ {
 		char := data[i]
@@ -330,7 +338,7 @@ func normalizePreviewLines(data []byte) []byte {
 		}
 		normalized = append(normalized, char)
 	}
-	return normalized
+	return normalized, separator
 }
 
 // CopyOriginalTextPreview sends original bytes to the native clipboard without

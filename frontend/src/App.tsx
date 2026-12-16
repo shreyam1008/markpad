@@ -1,4 +1,4 @@
-import { useHeldKeys, useHotkeys } from "@tanstack/react-hotkeys";
+import { useHotkeys, useKeyHold } from "@tanstack/react-hotkeys";
 import {
   useCallback,
   useEffect,
@@ -12,10 +12,15 @@ import {
 
 import { PRODUCT_NAME, SOURCE_URL, VERSION } from "./brand";
 import { AppTitlebar } from "./components/AppTitlebar";
+import { useCopyText } from "./components/ClipboardFeedback";
 import { CloseDialog } from "./components/CloseDialog";
 import { CommandPalette, type PaletteAction, type PaletteScope } from "./components/CommandPalette";
 import { DeleteDialog, type DeleteTarget } from "./components/DeleteDialog";
-import { DocumentWorkspace, type DocumentWorkspaceHandle } from "./components/DocumentWorkspace";
+import {
+  DocumentWorkspace,
+  type DocumentPosition,
+  type DocumentWorkspaceHandle,
+} from "./components/DocumentWorkspace";
 import { HelpContent } from "./components/HelpContent";
 import { HistoryPanel } from "./components/HistoryPanel";
 import {
@@ -64,8 +69,8 @@ import {
   UI_SCALE_MIN,
   type Preferences,
 } from "./preferences";
-import { writeClipboard } from "./preview/clipboard";
 import { createHotkeyDefinitions, shortcutLabel } from "./shortcuts";
+import { useDialogFocus } from "./ui/dialog-focus";
 import { clampFloatingPosition } from "./ui/floating";
 import { client } from "./workspace/client";
 import {
@@ -75,6 +80,7 @@ import {
   isReadOnly,
   viewLabel,
 } from "./workspace/documents";
+import type { SourceLocation } from "./workspace/source-editor";
 import { initialWorkspaceState, workspaceReducer } from "./workspace/state";
 import { TASK_BOARD_TEMPLATE } from "./workspace/tasks";
 import { TextPreviewCache } from "./workspace/text-preview";
@@ -121,7 +127,7 @@ function ModalLayer({
   onBeforeInstall?(): Promise<void>;
 }) {
   const [name, setName] = useState(modal?.kind === "rename" ? modal.note.title : "");
-  useEffect(() => setName(modal?.kind === "rename" ? modal.note.title : ""), [modal]);
+  const dialog = useDialogFocus<HTMLDialogElement>(!!modal, onClose);
   if (!modal) return null;
 
   let title = "";
@@ -140,6 +146,7 @@ function ModalLayer({
         </label>
         <input
           id="rename-input"
+          data-dialog-focus
           value={name}
           onChange={(event) => setName(event.target.value)}
           className="w-full border border-border rounded-lg bg-editor px-3 py-2 text-[13px] outline-none"
@@ -202,11 +209,20 @@ function ModalLayer({
     body = (
       <div className="space-y-3">
         <section>
+          <h3 className="font-bold">0.15.5 · Selection and editing</h3>
+          <p>
+            Drag across lines to see the full selection. Copy shows a confirmation. Switch to Editor
+            to type where you clicked in Viewer. Typing in large text and JSON files is faster, and
+            Find now works in rendered Markdown. Tab indents selected Markdown lines without
+            replacing them. Undo and Redo follow recent edits across tabs.
+          </p>
+        </section>
+        <section>
           <h3 className="font-bold">0.15.4 · Text and JSON views</h3>
           <p>
             Edit or read TXT and JSON with line numbers, find, line jumps, and shared page and
-            text-size controls. Viewer remembers its own reading position. Format JSON changes the
-            draft in one undoable edit; Indent JSON changes only the Viewer display.
+            text-size controls. Format JSON changes the draft in one undoable edit; Indent JSON
+            changes only the Viewer display.
           </p>
         </section>
         <section>
@@ -407,6 +423,7 @@ function ModalLayer({
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
       <dialog
+        ref={dialog}
         open
         aria-modal="true"
         aria-labelledby="modal-title"
@@ -425,11 +442,32 @@ function ModalLayer({
   );
 }
 
+type AppActions = Record<string, () => void | Promise<void>>;
+
+// Keep a single set of hotkeys and native subscriptions. Both dispatch to
+// the last committed render, including its dialog and document state.
+function useShortcutRunner(actions: AppActions) {
+  const current = useRef(actions);
+  useLayoutEffect(() => {
+    current.current = actions;
+  });
+  return useCallback((name: string) => {
+    if (!Object.hasOwn(current.current, name)) return;
+    // The workspace owns the save-conflict dialog and task manager.
+    if (
+      name !== "dismiss" &&
+      document.querySelector(".save-conflict-card, .task-manager-dialog[open]")
+    )
+      return;
+    void current.current[name]();
+  }, []);
+}
+
 function App() {
   const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState);
   const previewMemory = useRef(new Map<string, TextPreviewMemory>());
   const [previewCache] = useState(() => new TextPreviewCache());
-  const [sourceScrollPositions] = useState(() => new Map<string, number>());
+  const [positions] = useState(() => new Map<string, DocumentPosition>());
   useEffect(() => {
     const open = new Set(
       state.session.notes.filter((note) => note.previewOnly).map((note) => note.id),
@@ -439,10 +477,10 @@ function App() {
     }
     previewCache.retain(open);
     const allOpen = new Set(state.session.notes.map((note) => note.id));
-    for (const id of sourceScrollPositions.keys()) {
-      if (!allOpen.has(id)) sourceScrollPositions.delete(id);
+    for (const id of positions.keys()) {
+      if (!allOpen.has(id)) positions.delete(id);
     }
-  }, [previewCache, sourceScrollPositions, state.session.notes]);
+  }, [positions, previewCache, state.session.notes]);
   const [startupError, setStartupError] = useState("");
   const [openError, setOpenError] = useState("");
   const [activeDirty, setActiveDirty] = useState(false);
@@ -453,8 +491,6 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
-  const tourActive = useRef(false);
-  tourActive.current = tourOpen;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [storagePath, setStoragePath] = useState("Available in the desktop app");
   const [findOpen, setFindOpen] = useState(false);
@@ -471,7 +507,6 @@ function App() {
   const prefersDark = useSyncExternalStore(subscribeSystemTheme, systemPrefersDark, () => false);
   const workspace = useRef<DocumentWorkspaceHandle>(null);
   const contextMenuElement = useRef<HTMLDivElement>(null);
-  const actionsRef = useRef<Record<string, () => void | Promise<void>>>({});
 
   useLayoutEffect(() => {
     applyPreferencesToDocument(preferences, prefersDark);
@@ -503,6 +538,7 @@ function App() {
   );
 
   const setStatus = useCallback((status: string) => dispatch({ type: "status", status }), []);
+  const copyText = useCopyText(setStatus);
   const showModal = useCallback((next: Modal) => {
     setSettingsOpen(false);
     setModal(next);
@@ -517,6 +553,14 @@ function App() {
     input?.focus();
     input?.select();
   }, []);
+  const focusLine = useCallback(() => {
+    const input = document.querySelector<HTMLInputElement>(".source-line-jump input:enabled");
+    if (!input) return;
+    setSettingsOpen(false);
+    setHistoryOpen(false);
+    input.focus({ preventScroll: true });
+    input.select();
+  }, []);
   const updateHistoryAvailability = useCallback((undo: boolean, redo: boolean) => {
     setUndoAvailable(undo);
     setRedoAvailable(redo);
@@ -527,16 +571,30 @@ function App() {
   }, []);
 
   const loadDocument = useCallback(
-    async (session: SessionState, status?: string) => {
+    async (
+      session: SessionState,
+      status?: string,
+      locate?: (content: string) => SourceLocation | undefined,
+    ) => {
       const note = session.notes.find((note) => note.id === session.activeId);
       const content = note?.previewOnly ? "" : await client.content(session.activeId);
-      dispatch({ type: "document", session, content });
+      dispatch({ type: "document", session, content, location: locate?.(content) });
       setActiveDirty(note?.dirty ?? false);
       setFindOpen(false);
       setOpenError("");
       if (status) setStatus(status);
     },
     [setStatus],
+  );
+
+  // Reload and Restore replace the contents of an existing tab. Even a
+  // same-length replacement can invalidate all its selections and folds.
+  const replaceDocument = useCallback(
+    (session: SessionState, status: string) => {
+      positions.delete(session.activeId);
+      return loadDocument(session, status);
+    },
+    [loadDocument, positions],
   );
 
   useEffect(() => {
@@ -582,8 +640,8 @@ function App() {
 
   const create = useCallback(
     async (format: DraftFormat | "tasks" = "md") => {
-      await workspace.current?.flush();
       try {
+        await workspace.current?.flush();
         if (format === "tasks") {
           const session = await client.create("md");
           await client.updateDraft(session.activeId, TASK_BOARD_TEMPLATE, true);
@@ -656,6 +714,7 @@ function App() {
     setHistoryOpen((value) => !value);
   }, []);
 
+  const quitAttempt = useRef(0);
   const showQuitDialog = useCallback((dirtyCount: number) => {
     setFindOpen(false);
     setPaletteOpen(false);
@@ -663,8 +722,32 @@ function App() {
     setModal(undefined);
     setContextMenu(undefined);
     setCloseCandidate(undefined);
+    setDeleteTarget(undefined);
     setQuitDirtyCount(Math.max(1, Math.trunc(dirtyCount)));
   }, []);
+
+  const cancelQuit = useCallback(() => {
+    quitAttempt.current++;
+    setQuitDirtyCount(0);
+  }, []);
+  const closeWindow = useCallback(
+    async (confirmed: boolean) => {
+      // Closing can beat the recovery and reading-position timers. Complete
+      // the queued writes before asking Wails to close, including on OS quit.
+      const attempt = ++quitAttempt.current;
+      try {
+        await workspace.current?.flush();
+        if (attempt !== quitAttempt.current) return;
+        if (confirmed) await client.quitWithoutSaving();
+        else window.runtime?.Quit?.();
+      } catch (error) {
+        if (attempt !== quitAttempt.current) return;
+        cancelQuit();
+        setStatus(`Quit failed: ${String(error)}`);
+      }
+    },
+    [cancelQuit, setStatus],
+  );
 
   const showPreferences = useCallback(async () => {
     setFindOpen(false);
@@ -684,7 +767,8 @@ function App() {
     (mode: ViewMode) => {
       if (!active || !availableViews(fileType(active.path, active.kind), active).includes(mode))
         return;
-      workspace.current?.rememberReadingPosition();
+      workspace.current?.rememberReadingPosition(mode);
+      setFindOpen(false);
       dispatch({ type: "view", mode });
       void client.setView(active.id, mode);
     },
@@ -704,18 +788,27 @@ function App() {
   const requestClose = useCallback(
     (note?: NoteInfo) => {
       if (!note) return;
-      if (note.dirty || (note.id === state.session.activeId && activeDirty)) {
+      const isActive = note.id === state.session.activeId;
+      if (isActive ? activeDirty : note.dirty) {
         if (note.id !== state.session.activeId) {
           void activate(note.id).then((opened) => opened && setCloseCandidate(note));
         } else setCloseCandidate(note);
-      } else
-        void (async () => {
-          const session = await client.close(note.id);
-          if (session.activeId !== state.session.activeId) await loadDocument(session);
-          else acceptSession(session);
-        })();
+        return;
+      }
+      void (async () => {
+        // Undo can have returned to the saved text before the debounced
+        // recovery write clears the native dirty flag.
+        if (isActive) await workspace.current?.flush();
+        const session = await client.close(note.id);
+        // A field may have committed during flush. Native close refuses a
+        // dirty note, so show the prompt for that newly unsaved document.
+        const remaining = session.notes.find((item) => item.id === note.id);
+        if (remaining?.dirty && session.activeId === note.id) setCloseCandidate(remaining);
+        if (session.activeId !== state.session.activeId) await loadDocument(session);
+        else acceptSession(session);
+      })().catch((error) => setStatus(`Could not close file: ${String(error)}`));
     },
-    [acceptSession, activate, activeDirty, loadDocument, state.session.activeId],
+    [acceptSession, activate, activeDirty, loadDocument, setStatus, state.session.activeId],
   );
 
   const requestDeleteNote = useCallback(
@@ -848,10 +941,13 @@ function App() {
   const restoreHistory = useCallback(
     async (timestamp: string) => {
       if (!active) return;
+      // The history service snapshots the recovery file before replacing it.
+      await workspace.current?.flush();
       const session = await client.restore(active.id, timestamp);
-      await loadDocument(session, "Version restored");
+      await replaceDocument(session, "Version restored");
+      setHistoryOpen(false);
     },
-    [active, loadDocument],
+    [active, replaceDocument],
   );
 
   const paletteActions = useMemo<PaletteAction[]>(
@@ -962,6 +1058,15 @@ function App() {
         run: showFind,
       },
       {
+        id: "navigation.line",
+        title: "Go to line",
+        category: "Edit",
+        shortcut: shortcutLabel("navigation.line"),
+        enabled: paletteOpen && !!document.querySelector(".source-line-jump input:enabled"),
+        // The document is inert until the palette has closed.
+        run: () => queueMicrotask(focusLine),
+      },
+      {
         id: "edit.undo",
         title: "Undo",
         category: "Edit",
@@ -1053,8 +1158,10 @@ function App() {
       canUndoInView,
       chooseView,
       create,
+      focusLine,
       modes,
       open,
+      paletteOpen,
       readOnly,
       redoAvailable,
       requestClose,
@@ -1067,7 +1174,29 @@ function App() {
     ],
   );
 
-  actionsRef.current = {
+  function historyShortcut(action: "undo" | "redo") {
+    // Search, rename, and task inputs own their own native editing history.
+    if (document.activeElement?.matches("input, textarea:not(#editor)")) {
+      document.execCommand(action);
+      return;
+    }
+    if (
+      canUndoInView &&
+      !modal &&
+      !paletteOpen &&
+      !settingsOpen &&
+      !document.activeElement?.closest('[role="alertdialog"], dialog')
+    )
+      workspace.current?.[action]();
+  }
+
+  function formatMarkdown(action: string) {
+    if (activeType === "md" && !document.activeElement?.matches("input, textarea:not(#editor)")) {
+      workspace.current?.format(action);
+    }
+  }
+
+  const actions: AppActions = {
     palette: () => showPalette("all"),
     dismiss: () => {
       setPaletteOpen(false);
@@ -1076,7 +1205,7 @@ function App() {
       setModal(undefined);
       setContextMenu(undefined);
       setCloseCandidate(undefined);
-      setQuitDirtyCount(0);
+      cancelQuit();
       if (!deleteBusy) {
         setDeleteTarget(undefined);
         setDeleteError("");
@@ -1092,8 +1221,8 @@ function App() {
       await workspace.current?.saveAs();
     },
     close: () => requestClose(active),
-    undo: () => workspace.current?.undo(),
-    redo: () => workspace.current?.redo(),
+    undo: () => historyShortcut("undo"),
+    redo: () => historyShortcut("redo"),
     nextfile: () => cycleDocument(1),
     previousfile: () => cycleDocument(-1),
     vieweditor: () => chooseView("markdown"),
@@ -1102,6 +1231,7 @@ function App() {
     toggleview: () => chooseView(modes[(modes.indexOf(state.viewMode) + 1) % modes.length]),
     togglesidebar: () => setSidebarCollapsed((value) => !value),
     find: showFind,
+    line: focusLine,
     history: () => {
       if (!active?.previewOnly) toggleHistory();
     },
@@ -1111,9 +1241,9 @@ function App() {
     textzoomin: () => adjustTextZoom(1),
     textzoomout: () => adjustTextZoom(-1),
     textzoomreset: () => adjustTextZoom(0),
-    formatbold: () => workspace.current?.format("bold"),
-    formatitalic: () => workspace.current?.format("italic"),
-    formatlink: () => workspace.current?.format("link"),
+    formatbold: () => formatMarkdown("bold"),
+    formatitalic: () => formatMarkdown("italic"),
+    formatlink: () => formatMarkdown("link"),
     delete: () => {
       if (active) requestDeleteNote(active);
     },
@@ -1127,16 +1257,21 @@ function App() {
     changelog: () => showModal({ kind: "changelog" }),
   };
 
-  const hotkeyDefinitions = useMemo(
-    () =>
-      createHotkeyDefinitions((action) => {
-        if (!tourActive.current) void actionsRef.current[action]?.();
-      }),
-    [],
+  const runShortcut = useShortcutRunner(
+    !state.ready || tourOpen
+      ? {}
+      : quitDirtyCount || closeCandidate || deleteTarget
+        ? { dismiss: actions.dismiss }
+        : modal || paletteOpen
+          ? { dismiss: actions.dismiss, undo: actions.undo, redo: actions.redo }
+          : actions,
   );
+  const hotkeyDefinitions = useMemo(() => createHotkeyDefinitions(runShortcut), [runShortcut]);
   useHotkeys(hotkeyDefinitions, { conflictBehavior: "error" });
-  const heldKeys = useHeldKeys();
-  const shortcutsVisible = heldKeys.includes("Control") || heldKeys.includes("Meta");
+  // Ordinary key presses shouldn't rerender the entire shell to show hints.
+  const controlHeld = useKeyHold("Control");
+  const metaHeld = useKeyHold("Meta");
+  const shortcutsVisible = controlHeld || metaHeld;
 
   useEffect(() => {
     document.body.classList.toggle("shortcuts-visible", shortcutsVisible);
@@ -1148,9 +1283,7 @@ function App() {
     if (!runtime) return;
     const cancel = [
       runtime.EventsOn("menu:action", (name) => {
-        if (typeof name === "string" && Object.hasOwn(actionsRef.current, name)) {
-          void actionsRef.current[name]?.();
-        }
+        if (typeof name === "string") runShortcut(name);
       }),
     ];
     cancel.push(
@@ -1196,7 +1329,7 @@ function App() {
       cancel.forEach((off) => off?.());
       runtime.OnFileDropOff?.();
     };
-  }, [loadDocument, showQuitDialog]);
+  }, [loadDocument, runShortcut, showQuitDialog]);
 
   useEffect(() => {
     const close = () => setContextMenu(undefined);
@@ -1291,8 +1424,12 @@ function App() {
         onSettings={() => void showPreferences()}
         onMore={() => showPalette("actions")}
         onHelp={() => showModal({ kind: "help" })}
+        onClose={() => void closeWindow(false)}
       />
-      <div className="markpad-body flex min-h-0 flex-1">
+      <div
+        className="markpad-body flex min-h-0 flex-1"
+        inert={!!(quitDirtyCount || closeCandidate || deleteTarget || modal || paletteOpen)}
+      >
         <Sidebar
           session={displaySession}
           collapsed={sidebarCollapsed}
@@ -1318,6 +1455,7 @@ function App() {
               <button
                 className="document-info w-6 h-6 rounded-full border border-border text-muted hover:text-accent hover:border-accent flex-shrink-0 flex items-center justify-center"
                 title="File info"
+                aria-label="File info"
                 onClick={() => void showInfo()}
               >
                 <Info className="h-3.5 w-3.5" />
@@ -1358,6 +1496,7 @@ function App() {
                     className={`view-btn ${state.viewMode === mode ? "active" : ""}`}
                     aria-label={label}
                     aria-pressed={state.viewMode === mode}
+                    onMouseDown={(event) => event.preventDefault()}
                     onClick={() => chooseView(mode)}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -1370,6 +1509,7 @@ function App() {
               <button
                 className="icon-btn"
                 disabled={!canUndoInView || !undoAvailable}
+                aria-label="Undo"
                 title="Undo"
                 onClick={() => workspace.current?.undo()}
               >
@@ -1378,6 +1518,7 @@ function App() {
               <button
                 className="icon-btn"
                 disabled={!canUndoInView || !redoAvailable}
+                aria-label="Redo"
                 title="Redo"
                 onClick={() => workspace.current?.redo()}
               >
@@ -1386,14 +1527,21 @@ function App() {
               {!readOnly && (
                 <button
                   className="document-action document-action-secondary px-3 py-1.5 rounded-lg text-xs font-semibold bg-hover text-muted hover:bg-border"
+                  disabled={!activeDirty}
+                  title="Revert changes to the last saved or opened text"
+                  onMouseDown={(event) => {
+                    if (document.activeElement?.closest("#editor-container"))
+                      event.preventDefault();
+                  }}
                   onClick={() => void workspace.current?.revert()}
                 >
-                  Cancel
+                  Revert
                 </button>
               )}
               {!readOnly && (
                 <button
                   className="document-action document-action-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent text-accent-text hover:bg-accent-hover"
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => void workspace.current?.save()}
                 >
                   <Save className="h-3.5 w-3.5" />
@@ -1411,6 +1559,8 @@ function App() {
                   <button
                     className={`tb ${Icon ? "" : "txt"}`}
                     title={title}
+                    aria-label={action === "codeblock" ? "Code block" : title}
+                    onMouseDown={(event) => event.preventDefault()}
                     onClick={() => workspace.current?.format(action)}
                   >
                     {Icon ? <Icon /> : title}
@@ -1437,7 +1587,9 @@ function App() {
             </section>
           )}
           <div className="document-stage relative flex-1 flex overflow-hidden">
-            {active?.previewOnly ? (
+            {!state.ready ? (
+              <output className="m-auto text-sm text-muted">Opening documents…</output>
+            ) : active?.previewOnly ? (
               <LargeTextViewer
                 key={`${active.id}:${active.path}`}
                 note={active}
@@ -1457,7 +1609,8 @@ function App() {
                 ref={workspace}
                 note={activeDocument}
                 initialContent={state.content}
-                sourceScrollPositions={sourceScrollPositions}
+                initialLocation={state.location}
+                positions={positions}
                 viewMode={state.viewMode}
                 textSize={preferences.textSize}
                 smartQuotes={preferences.smartQuotes}
@@ -1465,7 +1618,7 @@ function App() {
                 findOpen={findOpen}
                 onCloseFind={() => setFindOpen(false)}
                 onSession={acceptSession}
-                onDocument={loadDocument}
+                onDocument={replaceDocument}
                 onDirty={setActiveDirty}
                 onStatus={setStatus}
                 onStats={setStats}
@@ -1480,14 +1633,16 @@ function App() {
                 }}
               />
             )}
-            <HistoryPanel
-              open={historyOpen && !active?.previewOnly}
-              note={active}
-              currentContent={() => workspace.current?.getContent() ?? state.content}
-              onClose={() => setHistoryOpen(false)}
-              onRestore={restoreHistory}
-              onStatus={setStatus}
-            />
+            {historyOpen && active && !active.previewOnly && (
+              <HistoryPanel
+                key={active.id}
+                note={active}
+                currentContent={() => workspace.current?.getContent() ?? state.content}
+                onClose={() => setHistoryOpen(false)}
+                onRestore={restoreHistory}
+                onStatus={setStatus}
+              />
+            )}
             {settingsOpen ? (
               <SettingsPanel
                 preferences={preferences}
@@ -1521,6 +1676,7 @@ function App() {
       ) : null}
       {tourOpen && <ProductTour onClose={() => setTourOpen(false)} />}
       <ModalLayer
+        key={modal?.kind === "rename" ? modal.note.id : modal?.kind}
         modal={modal}
         onClose={() => setModal(undefined)}
         onRename={(note, name) => void rename(note, name)}
@@ -1581,10 +1737,7 @@ function App() {
               <button
                 className="ctx-item flex items-center gap-2"
                 onClick={() => {
-                  void writeClipboard(contextMenu.note.path).then(
-                    () => setStatus("Copied file path"),
-                    () => setStatus("Could not copy file path"),
-                  );
+                  void copyText(contextMenu.note.path, "Copied file path");
                   setContextMenu(undefined);
                 }}
               >
@@ -1647,27 +1800,24 @@ function App() {
             void (async () => {
               await loadDocument(await client.discard(closeCandidate.id));
               setCloseCandidate(undefined);
-            })();
+            })().catch((error) => setStatus(`Could not close file: ${String(error)}`));
           }}
           onSave={() => {
+            // A paused save needs its own disk-conflict dialog and focus.
+            setCloseCandidate(undefined);
             void (async () => {
               if (await workspace.current?.save()) {
                 await loadDocument(await client.close(closeCandidate.id));
-                setCloseCandidate(undefined);
               }
-            })();
+            })().catch((error) => setStatus(`Could not close file: ${String(error)}`));
           }}
         />
       )}
       {quitDirtyCount > 0 && (
         <QuitDialog
           dirtyCount={quitDirtyCount}
-          onCancel={() => setQuitDirtyCount(0)}
-          onDiscard={() => {
-            void client.quitWithoutSaving().catch((error: unknown) => {
-              setStatus(`Quit failed: ${String(error)}`);
-            });
-          }}
+          onCancel={cancelQuit}
+          onDiscard={() => void closeWindow(true)}
         />
       )}
     </div>

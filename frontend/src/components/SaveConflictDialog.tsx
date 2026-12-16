@@ -1,6 +1,5 @@
-import { useEffect, useRef } from "react";
-
 import { PRODUCT_NAME } from "../brand";
+import { useDialogFocus } from "../ui/dialog-focus";
 import type { SaveConflictInfo } from "../workspace/types";
 import { Copy, RefreshCw, Save } from "./icons";
 
@@ -32,22 +31,7 @@ export function SaveConflictDialog({
   onReload,
   onOverwrite,
 }: Props) {
-  const cancel = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (conflict) requestAnimationFrame(() => cancel.current?.focus());
-  }, [conflict]);
-
-  useEffect(() => {
-    if (!conflict || busy) return;
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      onCancel();
-    };
-    window.addEventListener("keydown", keydown, true);
-    return () => window.removeEventListener("keydown", keydown, true);
-  }, [busy, conflict, onCancel]);
+  const dialog = useDialogFocus(!!conflict, onCancel, !!busy);
 
   if (!conflict) return null;
   const modified = conflict.modified ? new Date(conflict.modified) : undefined;
@@ -65,6 +49,7 @@ export function SaveConflictDialog({
         onClick={locked ? undefined : onCancel}
       />
       <section
+        ref={dialog}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="save-conflict-title"
@@ -93,13 +78,7 @@ export function SaveConflictDialog({
           </p>
         ) : null}
         <div className="save-conflict-actions">
-          <button
-            ref={cancel}
-            type="button"
-            className="confirm-btn"
-            disabled={locked}
-            onClick={onCancel}
-          >
+          <button type="button" className="confirm-btn" disabled={locked} onClick={onCancel}>
             Keep Editing
           </button>
           <button type="button" className="confirm-btn" disabled={locked} onClick={onSaveCopy}>

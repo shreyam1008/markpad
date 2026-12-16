@@ -92,4 +92,25 @@ describe("document rules", () => {
       { level: 2, text: "Two", line: 2 },
     ]);
   });
+
+  test("skips fenced comments while keeping the original heading line numbers", () => {
+    const content = [
+      "# Start",
+      "````sh",
+      "# a comment",
+      "```",
+      "# still code",
+      "````",
+      "  ~~~py",
+      "# also a comment",
+      "~~~",
+      "  ### C# ###",
+      "## End",
+    ].join("\r\n");
+    expect(outlineFromMarkdown(content)).toEqual([
+      { level: 1, text: "Start", line: 0 },
+      { level: 3, text: "C#", line: 9 },
+      { level: 2, text: "End", line: 10 },
+    ]);
+  });
 });

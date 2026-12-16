@@ -1,8 +1,8 @@
 export const PRODUCT_NAME = "Quillpane";
 export const PREVIEW_PRODUCT_NAME = "Quillpane";
 export const LEGACY_PRODUCT_NAME = "Markpad";
-export const VERSION = "0.15.4";
-export const VERSION_NAME = "Text and JSON views";
+export const VERSION = "0.15.5";
+export const VERSION_NAME = "Selection and editing";
 
 // The custom domain is the canonical public site now that DNS, Pages, HTTPS,
 // and the legacy redirect have been verified. Keep the old address explicit

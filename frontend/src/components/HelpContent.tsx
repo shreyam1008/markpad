@@ -66,6 +66,7 @@ export function HelpContent({
             ["file.open", "Open a file"],
             ["file.new", "New note"],
             ["navigation.find", "Find in this file"],
+            ["navigation.line", "Go to line in numbered views"],
             ["view.split", "Split preview"],
           ].map(([id, label]) => (
             <div key={id}>
@@ -77,14 +78,16 @@ export function HelpContent({
           ))}
         </dl>
         <p>
-          For TXT and JSON, use Editor to change the draft or Viewer to read it with line numbers.
-          Format JSON changes the draft in Editor; Indent JSON changes the display in Viewer.
-          Markdown Source shows the raw text, Preview renders it, and Split shows Editor and Preview
-          side by side.
+          Click or select text in Viewer, then choose Editor to continue at that spot. Format JSON
+          changes the draft in Editor; Indent JSON changes the display in Viewer.
         </p>
         <p>
-          Select text in Preview to copy it. Switch off Sync scroll when you want to read each Split
-          pane independently.
+          Drag across text and choose Copy selection in the bottom bar. A brief message confirms the
+          copy. In Markdown, use Preview for rendered text or Source for the original markup.
+        </p>
+        <p>
+          In Preview, press Enter or Shift+Enter to move between Find results and Escape to select
+          the match. In Split, turn off Sync scroll to read each pane independently.
         </p>
       </section>
       <section className="help-section">
@@ -92,6 +95,10 @@ export function HelpContent({
         <p>
           Text documents put page navigation and text zoom at the bottom. Click the text size to
           reset it or use Ctrl/Cmd + scroll to zoom near your place.
+        </p>
+        <p>
+          In very large files with a Copy viewport button, Ctrl/Cmd+A selects only the visible
+          lines. Find still searches the whole file.
         </p>
         <p>
           <strong>Released in v0.15.2:</strong> One 5.06 MiB JSON file (8,701 lines) showed its

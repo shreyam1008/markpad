@@ -98,7 +98,7 @@ body,
   scrollbar-gutter: stable;
 }
 
-#viewer > * {
+#viewer.viewer-document > * {
   content-visibility: auto;
   contain-intrinsic-size: auto 2rem;
 }
@@ -1774,7 +1774,7 @@ textarea {
 }
 
 .icon-btn:hover:not(:disabled),
-.document-action:hover {
+.document-action:hover:not(:disabled) {
   border-color: var(--mp-border) !important;
   background: var(--mp-hover) !important;
   color: var(--mp-ink) !important;
@@ -1786,6 +1786,11 @@ textarea {
   border: 1px solid transparent;
   font-size: 11px !important;
   font-weight: 600 !important;
+}
+
+.document-action-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .document-action-primary {
@@ -1931,7 +1936,10 @@ textarea {
   tab-size: 4;
 }
 
-#editor.code-editor-host .cm-gutterElement {
+/* Identical gutter geometry keeps the rightmost column and wrapped lines
+ * visible when switching between read-only and editable source. */
+#editor.code-editor-host .cm-lineNumbers .cm-gutterElement,
+.large-text-buffer .cm-lineNumbers .cm-gutterElement {
   min-width: 2.25em;
   text-align: right;
 }
@@ -1940,8 +1948,26 @@ textarea {
   user-select: none;
 }
 
-#editor.code-editor-host .cm-focused .cm-selectionBackground {
-  background: var(--mp-selected-strong) !important;
+/* Keep the selected glyphs legible even inside nested syntax spans, with
+ * CodeMirror's lighter range layer showing line breaks and empty lines. */
+.cm-editor .cm-line .cm-selectedText,
+.cm-editor .cm-line .cm-selectedText * {
+  color: var(--mp-on-accent) !important;
+  background-color: var(--mp-accent) !important;
+}
+
+textarea#editor::selection,
+#viewer.viewer-document::selection,
+#viewer.viewer-document *::selection,
+.large-text-line code::selection,
+.large-text-line code *::selection {
+  color: var(--mp-on-accent);
+  background-color: var(--mp-accent);
+}
+
+.viewer-document ::highlight(quillpane-find) {
+  color: var(--mp-on-accent);
+  background-color: var(--mp-accent);
 }
 
 .preview-pane {
@@ -2041,6 +2067,26 @@ fieldset.source-navigation {
   border-bottom: 0;
 }
 
+.selection-action {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.selection-action .document-action {
+  color: var(--mp-selected-text);
+  background: var(--mp-selected);
+  border: 1px solid var(--mp-selected-border);
+}
+
+@container (width < 150px) {
+  .selection-action span {
+    display: none;
+  }
+}
+
 .source-rail .source-zoom-reset {
   justify-content: center;
   inline-size: 7ch;
@@ -2101,6 +2147,10 @@ fieldset.source-navigation {
   min-width: 0;
 }
 
+.large-text-buffer {
+  border: 1px solid transparent;
+}
+
 .large-text-buffer .cm-editor {
   height: 100%;
 }
@@ -2159,6 +2209,7 @@ fieldset.source-navigation {
   line-height: var(--mp-editor-line-height);
   overflow-anchor: none;
   overflow-x: scroll;
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -2200,6 +2251,7 @@ fieldset.source-navigation {
   background: var(--mp-paper);
   color: var(--mp-muted);
   text-align: end;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -2468,6 +2520,45 @@ fieldset.source-navigation {
   background: var(--mp-chrome);
   color: var(--mp-muted) !important;
   font-size: 10px !important;
+  gap: var(--mp-space-6);
+}
+
+.status-bar > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.copy-feedback {
+  position: fixed;
+  inset-inline: var(--mp-space-8);
+  bottom: calc(var(--mp-status-height) + var(--mp-format-rail-height) + var(--mp-space-6));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.copy-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mp-space-3);
+  padding: var(--mp-space-4) var(--mp-space-6);
+  border-radius: var(--mp-radius);
+  background: var(--mp-accent);
+  color: var(--mp-on-accent);
+  font-size: var(--mp-text-13);
+  font-weight: 600;
+  box-shadow: var(--mp-shadow-menu);
+}
+
+.copy-notice[data-failed="true"] {
+  background: var(--mp-danger-hover);
+}
+
+.copy-notice svg {
+  width: var(--mp-space-8);
+  height: var(--mp-space-8);
 }
 
 /* Menus and dialogs are the only elevated surfaces. */

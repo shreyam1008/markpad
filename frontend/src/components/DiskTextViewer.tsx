@@ -11,8 +11,10 @@ import {
 } from "react";
 
 import type { TextMatch, TextRow, TextRows } from "../../bindings/markpad/models";
+import { diskSelection } from "../preview/clipboard";
 import { client } from "../workspace/client";
 import { sourceScrollTarget, type SourceScroll } from "../workspace/source-editor";
+import { useCopyText } from "./ClipboardFeedback";
 
 const readAhead = 32;
 const renderMargin = 8;
@@ -31,6 +33,8 @@ export interface DiskPosition {
 export interface DiskTextHandle {
   visibleOffset(): number;
   visibleText(): string | undefined;
+  readSelection(): string;
+  selectVisible(): boolean;
   goToRow(row: number): void;
   scroll(action: SourceScroll): void;
   focus(): void;
@@ -90,6 +94,7 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
   ref,
 ) {
   const scroller = useRef<HTMLElement>(null);
+  const copyText = useCopyText();
   const rowMeasure = useRef<HTMLSpanElement>(null);
   const initialPosition = useRef(position);
   const restored = useRef(false);
@@ -259,37 +264,63 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
     [ratio, rowHeight],
   );
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      visibleOffset: () => rows[first - loaded.first]?.offset ?? 0,
-      visibleText: () => {
-        if (first < loaded.first || through > loaded.first + rows.length) return undefined;
-        return rows
-          .slice(first - loaded.first, through - loaded.first)
-          .map((row) => row.text)
-          .join("");
-      },
-      goToRow(row) {
-        const element = scroller.current;
-        if (!element) return;
-        element.scrollTop = Math.max(0, (row * rowHeight - height / 2) / ratio);
-        element.scrollLeft = 0;
-        element.focus();
-      },
-      scroll(action) {
-        if (scroller.current) scrollPage(scroller.current, action);
-      },
-      focus: () => scroller.current?.focus(),
-    }),
-    [first, height, loaded.first, ratio, rowHeight, rows, scrollPage, through],
-  );
-
   const rendered =
     lastRendered > firstRendered
       ? rows.slice(firstRendered - loaded.first, lastRendered - loaded.first)
       : [];
+  function readSelection() {
+    return scroller.current ? diskSelection(scroller.current, rendered, window.getSelection()) : "";
+  }
+
+  useImperativeHandle(ref, () => ({
+    readSelection,
+    selectVisible() {
+      // The DOM also includes a margin of offscreen rows in both directions.
+      // Select exactly the source rows included by Copy viewport.
+      const pane = scroller.current;
+      const codes = pane?.querySelectorAll(".large-text-line code");
+      const start = codes?.[first - firstRendered];
+      const end = codes?.[through - firstRendered - 1];
+      const selection = window.getSelection();
+      if (!pane || !start || !end || !selection) return false;
+      pane.focus({ preventScroll: true });
+      const range = document.createRange();
+      range.setStartBefore(start);
+      range.setEndAfter(end);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return true;
+    },
+    visibleOffset: () => rows[first - loaded.first]?.offset ?? 0,
+    visibleText: () => {
+      if (first < loaded.first || through > loaded.first + rows.length) return undefined;
+      return rows
+        .slice(first - loaded.first, through - loaded.first)
+        .map((row) => row.text)
+        .join("");
+    },
+    goToRow(row) {
+      const element = scroller.current;
+      if (!element) return;
+      element.scrollTop = Math.max(0, (row * rowHeight - height / 2) / ratio);
+      element.scrollLeft = 0;
+      element.focus();
+    },
+    scroll(action) {
+      if (scroller.current) scrollPage(scroller.current, action);
+    },
+    focus: () => scroller.current?.focus(),
+  }));
+
   const loading = !error && !rendered.length && needsWindow;
+  function copySelection(event: { preventDefault(): void; clipboardData?: DataTransfer }) {
+    const root = scroller.current;
+    if (!root) return;
+    const selection = window.getSelection();
+    if (!selection?.anchorNode || !root.contains(selection.anchorNode)) return;
+    event.preventDefault();
+    void copyText(readSelection(), "Copied selection", event.clipboardData ?? null);
+  }
   return (
     <>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The reading region supports keyboard scrolling. */}
@@ -308,6 +339,8 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
           } as CSSProperties
         }
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        onCopy={copySelection}
+        onCut={copySelection}
         onKeyDown={(event) => {
           if (event.shiftKey || event.altKey || event.defaultPrevented) return;
           const pane = event.currentTarget;
@@ -315,6 +348,8 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
             event.preventDefault();
             scrollPage(pane, event.key === "Home" ? "start" : "end");
           } else if (event.ctrlKey || event.metaKey) {
+            const key = event.key.toLowerCase();
+            if (key === "c" || key === "x") copySelection(event);
             return;
           } else if (event.key === "PageDown" || event.key === "PageUp") {
             event.preventDefault();

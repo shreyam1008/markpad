@@ -1,7 +1,7 @@
 import { driver, type DriveStep } from "driver.js";
 
 import "driver.js/dist/driver.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 const steps: DriveStep[] = [
   {
@@ -48,7 +48,7 @@ const steps: DriveStep[] = [
     popover: {
       title: "Editor and reading views",
       description:
-        "Editor is for writing. Text and code have a read-only Viewer. Markdown also has rendered Preview, raw Source, and Split for editing beside the preview.",
+        "Click or select text in Viewer, then choose Editor to continue there. Markdown also has rendered Preview, raw Source, and Split for editing beside the preview.",
     },
   },
   {
@@ -72,7 +72,7 @@ const steps: DriveStep[] = [
     popover: {
       title: "Write and read",
       description:
-        "Code files use syntax highlighting and bracket matching. Markdown preview supports tables, code blocks, and diagrams. Select preview text and use Ctrl+C (Command+C on macOS) to copy it.",
+        "Drag to select text. Use Copy selection in the bottom bar or press Ctrl+C (Command+C on macOS). A message confirms the copy.",
     },
   },
   {
@@ -80,7 +80,7 @@ const steps: DriveStep[] = [
     popover: {
       title: "Find within this file",
       description:
-        "Use Search in Editor, numbered reading views, and large previews. Ctrl+F (Command+F on macOS) opens it; Enter advances through matches.",
+        "Use Ctrl+F (Command+F on macOS) in Editor or a reading view. Press Enter for the next match, Shift+Enter for the previous one, and Escape to return to the text.",
     },
   },
   {
@@ -133,8 +133,7 @@ const steps: DriveStep[] = [
 ];
 
 export function ProductTour({ onClose }: { onClose(): void }) {
-  const close = useRef(onClose);
-  close.current = onClose;
+  const close = useEffectEvent(onClose);
   useEffect(() => {
     let mounted = true;
     const previousFocus = document.activeElement;
@@ -154,7 +153,7 @@ export function ProductTour({ onClose }: { onClose(): void }) {
       }),
       onDestroyed: () => {
         if (!mounted) return;
-        close.current();
+        close();
         if (previousFocus instanceof HTMLElement && previousFocus.isConnected)
           previousFocus.focus();
         else document.querySelector<HTMLButtonElement>('[data-tour="help"]')?.focus();

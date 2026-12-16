@@ -3,6 +3,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 
 import App from "./App";
+import { ClipboardFeedback } from "./components/ClipboardFeedback";
 import { applyPreferencesToDocument, initialPreferences } from "./preferences";
 
 import "./styles.css";
@@ -36,7 +37,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         },
       }}
     >
-      <App />
+      <ClipboardFeedback>
+        <App />
+      </ClipboardFeedback>
     </HotkeysProvider>
   </React.StrictMode>,
 );

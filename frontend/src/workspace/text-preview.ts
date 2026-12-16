@@ -20,6 +20,7 @@ interface PreviewMetadata {
   size: number;
   editLimit: number;
   cacheKey?: string;
+  lineBreak?: string;
   markdownLimited?: boolean;
 }
 

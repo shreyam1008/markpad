@@ -50,8 +50,8 @@ func TestPreviewAssetServesMetadataAndRawUTF8(t *testing.T) {
 		t.Fatal("preview metadata did not describe the original source")
 	}
 	want := strings.ReplaceAll(strings.ReplaceAll(source, "\r\n", "\n"), "\r", "\n")
-	if string(body) != want {
-		t.Fatal("the raw payload changed bytes other than display line endings")
+	if string(body) != want || info.LineBreak != "\r\n" {
+		t.Fatal("expected LF display positions and the original first separator for copying")
 	}
 
 	try := func(query string, status int) *httptest.ResponseRecorder {
@@ -104,6 +104,19 @@ func TestPreviewAssetServesMetadataAndRawUTF8(t *testing.T) {
 	try(current, http.StatusBadRequest)
 	try(current+"&refresh=1", http.StatusOK)
 	try(current, http.StatusOK)
+}
+
+func TestBufferedPreviewLineEndings(t *testing.T) {
+	for _, separator := range []string{"\r", "\r\n", "\n"} {
+		source := "α🪶" + separator + separator + "end" + separator
+		normalized, ending := normalizePreviewLines([]byte(source))
+		if string(normalized) != "α🪶\n\nend\n" || strings.ReplaceAll(string(normalized), "\n", ending) != source {
+			t.Fatalf("lost separator %q in display or copy", separator)
+		}
+	}
+	if _, ending := normalizePreviewLines([]byte("first\nsecond\r\n")); ending != "\n" {
+		t.Fatal("mixed files should follow the first line ending")
+	}
 }
 
 func TestTextWindowsPreserveAllBytes(t *testing.T) {

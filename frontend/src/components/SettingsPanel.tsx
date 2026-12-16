@@ -285,6 +285,7 @@ export function SettingsPanel({
                   type="checkbox"
                   role="switch"
                   aria-describedby="smart-quotes-help"
+                  aria-checked={preferences.smartQuotes}
                   checked={preferences.smartQuotes}
                   onChange={(event) => update("smartQuotes", event.target.checked)}
                 />

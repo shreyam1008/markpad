@@ -201,6 +201,7 @@ simultaneous publication or silently leaving an old store release behind.
 
 | Version | Highlights |
 |---|---|
+| 0.15.5 | Visible selections, copy feedback, editing at the Viewer position, Markdown block edits, recent tab Undo and lower typing latency |
 | 0.15.4 | Numbered Editor and Viewer for TXT and JSON, with undoable JSON formatting and display-only indentation |
 | 0.15.3 | Wider source scrollbars, page navigation, anchored text zoom, offline folds in seven formats, and a validated preview cache |
 | 0.15.2 | Continuous large-file scrolling and search, JSON folding in preview and editor |

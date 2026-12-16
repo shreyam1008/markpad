@@ -44,20 +44,22 @@ to fold multiline objects and arrays. Search and line jumps unfold the
 sections that hide their targets. Folds are view state; saving uses the
 complete source, including the folded text.
 
-New unsaved notes are stored as drafts. Markdown is the default; the New menu can also create text, JSON, and YAML drafts. Normal application exit preserves dirty drafts. Choosing **Don't Save** while closing explicitly discards the dirty content.
+New unsaved notes are stored as drafts. Markdown is the default; the New menu can also create text, JSON, and YAML drafts. An untouched blank note starts clean. **Revert** returns to the text last saved or opened in the current tab. Use **Undo** in Editor to bring the edits back.
+
+**Quit Without Saving** keeps recovery drafts without writing to the original files. If a pending recovery write fails, the window stays open and reports the error. **Cancel** returns to the document. Choosing **Don't Save** while closing an individual tab explicitly discards the dirty content.
 
 Opening another file never writes the current draft to its source path. Pending edits are first copied to local recovery storage. Reopening a file that is already in the Open list focuses that document and preserves its recovery content instead of rereading the disk copy.
 
 ## Views
 
 Ordinary Markdown has **Editor** for changing the raw Markdown, **Source**
-for reading it with line numbers and its own scroll position, **Preview**
+for reading it with line numbers, **Preview**
 for the rendered document, and **Split** for Editor and Preview side by side.
 
 For TXT and JSON, **Viewer** sits next to **Editor** in the document bar.
 Both show line numbers and offer **Go to line** and **Find**. Editor changes
-the draft; Viewer opens the current draft read-only and has its own scroll
-position. Code and config files also use Editor and Viewer; a few languages
+the draft; Viewer opens the current draft read-only.
+Code and config files also use Editor and Viewer; a few languages
 use a bounded, static highlighted Viewer. Images, PDFs, and other binary
 formats have a dedicated read-only view. Eligible large text and code files
 gain both modes after **Edit file**; large Markdown uses only Editor after
@@ -70,7 +72,49 @@ are bounded to 200,000 input characters and 1,000,000 output characters.
 
 Saved files open in their reading view by default: Preview for Markdown and Viewer for text and code. The selected mode is remembered by canonical file path across switching, application restarts, and close/reopen when that mode is available. New drafts open in Editor.
 
-The active view, selection, and scroll position should remain stable while switching among open documents during a session.
+### Selecting, copying, and changing views
+
+- Click a character in Viewer, then choose **Editor** to type there. Drag in
+  either direction to carry a selection instead. Numbered views share the
+  reading position, including horizontal scrolling and compatible folds.
+  If you scroll away from an old cursor, switching starts in the visible text.
+- **Edit file** carries the position from a buffered preview. When JSON
+  indentation changes, the selection follows the same occurrence in the new
+  layout. Display-only indentation never changes the draft.
+- Markdown **Source** and **Editor** share text positions. In **Preview** or the
+  preview side of **Split**, click or select literal text to follow it back
+  to Editor. In **Preview**, Find searches the rendered text. Use Enter or Shift+Enter,
+  then Escape to select the match. Use **Source** to find Markdown syntax.
+  When a selection spans hidden markup, switching to edit places the cursor
+  at the start of the mapped text rather than selecting the hidden syntax.
+- Use **Ctrl/Cmd+C** or **Copy selection** in the bottom bar. A brief message
+  confirms the copy or reports a failure. Preview copies rendered text;
+  numbered panes copy the selected text without line numbers. Ordinary and
+  buffered text views use the file's first line ending. Use **Copy original**
+  to retain mixed endings. A disk-backed selection uses the loaded rows,
+  preserving each source line ending and joining long-line continuations
+  without inserting extra breaks.
+- The open document takes keyboard focus when ready. **Ctrl/Cmd+A** selects
+  the entire text in ordinary and buffered views, including lines outside
+  the viewport. In disk-backed previews it selects the same visible rows as
+  **Copy viewport**, with a status message explaining the limit.
+- Returning to an open document restores its view and reading position.
+  Directed selections and folds are in-session state; reloading or restoring
+  another version discards stale ranges.
+- In a numbered view, **Ctrl/Cmd+G** focuses **Go to line**. Enter a line
+  number and press **Enter** to jump or **Escape** to keep your place.
+- In Markdown, **Tab** indents the selected lines and **Shift+Tab** removes
+  one indent. Either change takes one Undo. Select link text and press
+  **Ctrl/Cmd+K** to type the URL. With no text selected, type straight over
+  the formatting placeholder.
+- **Ctrl/Cmd+Z** undoes edits, including Revert. **Ctrl/Cmd+Shift+Z** or
+  **Ctrl+Y** redoes them. Undo history stays available for recently edited
+  tabs within a shared memory limit. Large files may lose their Undo history
+  when switching tabs. Closing the file or restarting clears that history.
+- Switching tabs with **Ctrl/Cmd+Tab** leaves selected Markdown intact. Valid
+  task-card edits are included when switching tabs or saving from the keyboard.
+  In confirmation dialogs, **Tab** and **Shift+Tab** cycle through the choices;
+  **Escape** cancels and returns focus to the previous control.
 
 **Settings → Writing → Smart quotes** inserts curly English quotation marks
 and apostrophes when typing in Markdown prose and `.txt` notes. It is off by

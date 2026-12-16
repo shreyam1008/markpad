@@ -1,5 +1,4 @@
-import { useEffect, useRef } from "react";
-
+import { useDialogFocus } from "../ui/dialog-focus";
 import { Save } from "./icons";
 
 interface Props {
@@ -10,15 +9,12 @@ interface Props {
 }
 
 export function CloseDialog({ title, onCancel, onDiscard, onSave }: Props) {
-  const cancel = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    requestAnimationFrame(() => cancel.current?.focus());
-  }, []);
+  const dialog = useDialogFocus(true, onCancel);
 
   return (
     <div className="close-overlay">
       <section
+        ref={dialog}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="close-dialog-title"
@@ -33,7 +29,7 @@ export function CloseDialog({ title, onCancel, onDiscard, onSave }: Props) {
           <strong>{title || "This file"}</strong> has unsaved changes.
         </p>
         <div className="close-actions">
-          <button ref={cancel} type="button" className="confirm-btn" onClick={onCancel}>
+          <button type="button" className="confirm-btn" onClick={onCancel}>
             Cancel
           </button>
           <button type="button" className="confirm-btn danger" onClick={onDiscard}>

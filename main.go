@@ -14,7 +14,7 @@ import (
 	"markpad/internal/brand"
 )
 
-const Version = "0.15.4"
+const Version = "0.15.5"
 
 // Linker-overridable for isolated QA builds; releases always use the brand contract default.
 var singleInstanceID = brand.SingleInstanceID
@@ -156,7 +156,17 @@ func main() {
 		},
 		OnShutdown: app.shutdown,
 	})
-	app.window = app.desktop.Window.NewWithOptions(nativeWindowOptions(goruntime.GOOS))
+	window := nativeWindowOptions(goruntime.GOOS)
+	if goruntime.GOOS == "linux" {
+		// GTK consumes both shortcuts before keydown. Its WebKit undo stack
+		// is empty after a mode switch or a programmatic edit (e.g. Format).
+		// Route them to the same document history as the toolbar and menus.
+		window.KeyBindings = map[string]func(application.Window){
+			"Ctrl+Z":       func(application.Window) { app.emit("menu:action", "undo") },
+			"Ctrl+Shift+Z": func(application.Window) { app.emit("menu:action", "redo") },
+		}
+	}
+	app.window = app.desktop.Window.NewWithOptions(window)
 	menu := nativeApplicationMenu(goruntime.GOOS, app)
 	if goruntime.GOOS == "darwin" {
 		app.desktop.Menu.SetApplicationMenu(menu)

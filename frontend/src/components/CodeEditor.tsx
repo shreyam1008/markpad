@@ -6,6 +6,7 @@ import {
   isolateHistory,
   redo,
   redoDepth,
+  selectAll,
   undo,
   undoDepth,
 } from "@codemirror/commands";
@@ -21,6 +22,7 @@ import {
   foldKeymap,
   foldNodeProp,
   foldService,
+  foldState,
   foldedRanges,
   indentOnInput,
   syntaxTree,
@@ -38,8 +40,6 @@ import {
 } from "@codemirror/state";
 import {
   EditorView,
-  drawSelection,
-  highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
   lineNumbers,
@@ -57,7 +57,8 @@ import {
   type RefObject,
 } from "react";
 
-import { fileExtension, sourceLineBreak } from "../workspace/documents";
+import { fileExtension } from "../workspace/documents";
+import { mapJSONSelection } from "../workspace/json-format";
 import { smartQuote } from "../workspace/smart-quotes";
 import {
   collapseSourceSections,
@@ -68,6 +69,9 @@ import {
   revealSourceRange,
   scrollSourceView,
   sourceReadingKeymap,
+  sourceSelection,
+  sourceLocation,
+  type SourceLocation,
   type SourceRange,
   type SourceScroll,
 } from "../workspace/source-editor";
@@ -88,10 +92,12 @@ export interface EditorHandle {
   readonly scrollHeight: number;
   readonly lineHeight?: number;
   focus(): void;
-  restoreScrollTop?(value: number): void;
+  select(): void;
+  location?(jsonTarget?: string | Text): SourceLocation | undefined;
+  historySnapshot?(): EditorSnapshot | undefined;
   replaceContent?(value: string): void;
   readSelection?(): string;
-  replaceSelection?(value: string, cursor: number): void;
+  replaceSelection?(value: string, start: number, end: number): void;
   goToLine?(line: number): void;
   scrollSource?(action: SourceScroll): void;
   setSelectionRange(start: number, end: number): void;
@@ -103,10 +109,12 @@ export interface EditorHandle {
 export interface EditorSnapshot {
   value: string | Text;
   state: EditorState;
+  changedChars: number;
 }
 
 interface Props {
   value: string | Text;
+  lineBreak: string;
   path: string;
   textSize: number;
   readOnly?: boolean;
@@ -115,7 +123,7 @@ interface Props {
   onCopy?: () => void;
   jsonAction?: { run(): void; indented?: boolean; disabled?: boolean };
   snapshot?: RefObject<EditorSnapshot | undefined>;
-  getInitialPosition?(): { cursor: number; editor: number };
+  getInitialPosition?(): { cursor: number; top: number; location?: SourceLocation };
   onChange?(value: string | Text, start: number, end: number): void;
   onScroll?(): void;
   onSelectionChange?(): void;
@@ -179,6 +187,7 @@ const markdownHeadingFolds = foldService.of((state, start, end) => {
 });
 
 const suspendMarkdownSyntax = StateEffect.define<null>();
+const deferJSONParse = StateEffect.define<null>();
 
 function markdownSourceLanguage(base: Language): Extension {
   const parser = (base.parser as MarkdownParser).configure({
@@ -471,6 +480,51 @@ function sourceDocument(value: string | Text): Text {
   return typeof value === "string" ? Text.of(value.split(/\r\n?|\n/)) : value;
 }
 
+// Keep both selection endpoints on change boundaries. CodeMirror's history
+// maps through the changes, not the explicit selection; a single replacement
+// can invert an interior range on redo.
+function replaceDocument(state: EditorState, doc: Text, format = false) {
+  const range = state.selection.main;
+  const selection = format
+    ? mapJSONSelection(state.doc, doc, range)
+    : { anchor: clamp(range.head, doc.length), head: clamp(range.head, doc.length) };
+  const start = Math.min(selection.anchor, selection.head);
+  const end = Math.max(selection.anchor, selection.head);
+  return state.update({
+    changes: [
+      { from: 0, to: range.from, insert: doc.slice(0, start) },
+      { from: range.from, to: range.to, insert: doc.slice(start, end) },
+      { from: range.to, to: state.doc.length, insert: doc.slice(end) },
+    ],
+    selection,
+    annotations: isolateHistory.of("full"),
+    userEvent: format ? "input.format" : "input.revert",
+    scrollIntoView: true,
+  });
+}
+
+export function revertSnapshot(snapshot: EditorSnapshot, value: string | Text): EditorSnapshot {
+  return {
+    value,
+    state: replaceDocument(snapshot.state, sourceDocument(value)).state,
+    changedChars: snapshot.changedChars + snapshot.value.length + value.length,
+  };
+}
+
+function snapshotHistory(
+  state: EditorState,
+  value: string | Text,
+  changedChars: number,
+): EditorSnapshot {
+  // Strip the view, closures and parse tree; keep only the immutable text
+  // and CodeMirror's change-based history.
+  return {
+    value,
+    state: state.update({ effects: StateEffect.reconfigure.of(history()) }).state,
+    changedChars,
+  };
+}
+
 function restoreSourceTop(view: EditorView, value: number) {
   view.requestMeasure({
     read: () => Math.max(0, value),
@@ -504,6 +558,7 @@ function jsonSectionRanges(state: EditorState, tree: ReturnType<typeof syntaxTre
 export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   {
     value,
+    lineBreak,
     path,
     textSize,
     readOnly = false,
@@ -526,6 +581,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const latestValue = useRef(value);
   const syncing = useRef(false);
   const renderedValue = useRef(value);
+  const changedChars = useRef(0);
   const languageRequest = useRef(0);
   const onChangeRef = useRef(onChange);
   const onScrollRef = useRef(onScroll);
@@ -540,6 +596,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const jsonSections = strictJSON || key === "jsonc";
   const sourceFolding = jsonSections || languageHasSourceFolds(path);
   const collapseFrame = useRef(0);
+  const resumeParsing = useRef<(() => void) | undefined>(undefined);
   const [sectionsReady, setSectionsReady] = useState(false);
   const [collapsing, setCollapsing] = useState(false);
   const [markdownLimited, setMarkdownLimited] = useState(false);
@@ -556,7 +613,6 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     if (!target) return;
     const initialValue = latestValue.current;
     const asString = typeof initialValue === "string";
-    const lineBreak = asString ? sourceLineBreak(initialValue) : "\n";
     const updateListener = EditorView.updateListener.of((update) => {
       if (
         update.transactions.some((tx) =>
@@ -573,6 +629,13 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       }
       if (update.selectionSet) onSelectionChangeRef.current?.();
       if (update.docChanged) {
+        // Conservative charge for inactive tab retention, without serializing
+        // a history stack (which could itself be much larger than the limit).
+        if (asString && !readOnly) {
+          update.changes.iterChangedRanges((from, to, start, end) => {
+            changedChars.current += to - from + (end - start);
+          });
+        }
         onHistoryAvailabilityRef.current?.(
           undoDepth(update.state) > 0,
           redoDepth(update.state) > 0,
@@ -584,9 +647,8 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       codeSyntaxHighlighting,
       lineNumbers(),
       language.current.of([]),
-      highlightActiveLine(),
+      sourceSelection,
       highlightActiveLineGutter(),
-      drawSelection(),
       ...(lineBreak !== "\n"
         ? [
             EditorState.lineSeparator.of(lineBreak),
@@ -636,38 +698,55 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     ];
     const retained = snapshot?.current;
     const restored = retained?.value === initialValue ? retained?.state : undefined;
+    changedChars.current = restored && retained ? retained.changedChars : 0;
     const doc = restored?.doc ?? sourceDocument(initialValue);
     const position = getInitialPosition?.();
+    const location = position?.location;
+    const selection = location
+      ? { anchor: clamp(location.anchor, doc.length), head: clamp(location.head, doc.length) }
+      : undefined;
+    const folds = location?.folds;
+    if (folds?.size) extensions.push(foldState.init(() => folds));
     if (snapshot && !readOnly) snapshot.current = undefined;
     const state =
       restored && !readOnly
-        ? restored.update({ effects: StateEffect.reconfigure.of(extensions) }).state
+        ? restored.update({
+            effects: StateEffect.reconfigure.of(extensions),
+            selection,
+            annotations: Transaction.addToHistory.of(false),
+          }).state
         : EditorState.create({
             doc,
-            selection: { anchor: clamp(position?.cursor ?? 0, doc.length) },
+            selection: selection ?? { anchor: clamp(position?.cursor ?? 0, doc.length) },
             extensions,
           });
-    const currentView = new EditorView({ state, parent: target });
+    const currentView = new EditorView({
+      state,
+      parent: target,
+      scrollTo:
+        location?.scroll ??
+        (selection && EditorView.scrollIntoView(selection.head, { y: "center" })),
+    });
     renderedValue.current = initialValue;
     const handleScroll = () => onScrollRef.current?.();
     currentView.scrollDOM.addEventListener("scroll", handleScroll, { passive: true });
     view.current = currentView;
     onHistoryAvailabilityRef.current?.(undoDepth(state) > 0, redoDepth(state) > 0);
-    if (position?.editor) restoreSourceTop(currentView, position.editor);
+    if (location) currentView.focus();
+    else if (position?.top) restoreSourceTop(currentView, position.top);
     return () => {
       if (snapshot && !readOnly) {
-        // Keep one undo stack and one text tree while reading, without
-        // retaining the previous editor's parse tree or view extensions.
-        const { state } = currentView.state.update({
-          effects: StateEffect.reconfigure.of(history()),
-        });
-        snapshot.current = { value: renderedValue.current, state };
+        snapshot.current = snapshotHistory(
+          currentView.state,
+          renderedValue.current,
+          changedChars.current,
+        );
       }
       currentView.scrollDOM.removeEventListener("scroll", handleScroll);
       currentView.destroy();
       if (view.current === currentView) view.current = null;
     };
-  }, [getInitialPosition, readOnly, snapshot, wrap]);
+  }, [getInitialPosition, lineBreak, readOnly, snapshot, wrap]);
 
   useEffect(() => {
     const currentView = view.current;
@@ -675,17 +754,31 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     if (renderedValue.current === value) return;
     const doc = sourceDocument(value);
     syncing.current = true;
-    currentView.dispatch({
-      changes: { from: 0, to: currentView.state.doc.length, insert: doc },
-      selection: {
-        anchor: clamp(currentView.state.selection.main.anchor, doc.length),
-        head: clamp(currentView.state.selection.main.head, doc.length),
-      },
-      annotations: Transaction.addToHistory.of(false),
-    });
-    syncing.current = false;
-    renderedValue.current = value;
-  }, [value]);
+    try {
+      if (readOnly) {
+        const selection = strictJSON
+          ? sourceLocation(currentView, doc)
+          : currentView.state.selection.main;
+        currentView.dispatch({
+          changes: { from: 0, to: currentView.state.doc.length, insert: doc },
+          selection: {
+            anchor: clamp(selection.anchor, doc.length),
+            head: clamp(selection.head, doc.length),
+          },
+          scrollIntoView: strictJSON,
+          annotations: Transaction.addToHistory.of(false),
+        });
+      } else {
+        // Direct edits already updated renderedValue in updateListener.
+        // A replacement from the workspace is an undoable Revert.
+        currentView.dispatch(replaceDocument(currentView.state, doc));
+      }
+      renderedValue.current = value;
+    } finally {
+      syncing.current = false;
+    }
+    if (!readOnly || strictJSON) currentView.focus();
+  }, [readOnly, strictJSON, value]);
 
   useEffect(() => {
     const currentView = view.current;
@@ -697,6 +790,8 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     currentView.contentDOM.setAttribute("aria-label", surfaceLabel);
     currentView.dispatch({ effects: language.current.reconfigure([]) });
     const loaded = loadLanguage(strictJSON ? "json-document" : key);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let parseFrame = 0;
     void loaded?.then((extension) => {
       if (!extension || request !== languageRequest.current || view.current !== currentView) return;
       const markdown = key === "markdown";
@@ -704,9 +799,65 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         setMarkdownLimited(true);
         return;
       }
+      const parser = new Compartment();
+      // After jumping far beyond the parsed region, CodeMirror otherwise
+      // spends its full synchronous parse budget on every keystroke, without
+      // reaching the visible lines. Resume after the burst. Keep the fold
+      // gutter, existing folds, selection and undo stack mounted throughout.
+      const largeJSON = strictJSON && !readOnly && currentView.state.doc.length > 1_000_000;
+      // Without requestIdleCallback the parser waits half a second between
+      // chunks. After typing, help it catch up to the visible lines in short
+      // slices. Stop on another edit, a hidden view, or a spent CPU budget.
+      function catchUp(editor: EditorView) {
+        const doc = editor.state.doc;
+        let budget = 3000;
+        function step() {
+          if (editor.state.doc !== doc || resumeParsing.current || !editor.inView) return;
+          const end = editor.viewport.to;
+          if (syntaxTree(editor.state).length >= end) return;
+          const start = performance.now();
+          if (ensureSyntaxTree(editor.state, end, 6)) {
+            editor.dispatch({});
+            return;
+          }
+          budget -= Math.max(1, performance.now() - start);
+          if (budget > 0) parseFrame = requestAnimationFrame(step);
+        }
+        cancelAnimationFrame(parseFrame);
+        parseFrame = requestAnimationFrame(step);
+      }
+      const defer = largeJSON
+        ? [
+            EditorState.transactionExtender.of((tx) => {
+              if (
+                !tx.docChanged ||
+                resumeParsing.current ||
+                currentView.viewport.from < syntaxTree(tx.startState).length + 256_000
+              )
+                return null;
+              return { effects: [parser.reconfigure([]), deferJSONParse.of(null)] };
+            }),
+            EditorView.updateListener.of((update) => {
+              if (update.transactions.some((tx) => tx.effects.some((e) => e.is(deferJSONParse)))) {
+                resumeParsing.current = () => {
+                  clearTimeout(timer);
+                  resumeParsing.current = undefined;
+                  currentView.dispatch({ effects: parser.reconfigure(extension) });
+                  catchUp(currentView);
+                };
+              }
+              if (!resumeParsing.current) return;
+              if (update.docChanged || update.viewportChanged) {
+                clearTimeout(timer);
+                timer = setTimeout(resumeParsing.current, update.docChanged ? 180 : 0);
+              }
+            }),
+          ]
+        : [];
       currentView.dispatch({
         effects: language.current.reconfigure([
-          extension,
+          largeJSON ? parser.of(extension) : extension,
+          defer,
           sourceFolding ? [foldGutter(), keymap.of(foldKeymap)] : [],
           markdown
             ? EditorState.transactionExtender.of((tx) => {
@@ -724,8 +875,13 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       });
       if (jsonSections) setSectionsReady(true);
     });
-    return () => cancelAnimationFrame(collapseFrame.current);
-  }, [jsonSections, key, readOnly, sourceFolding, strictJSON, surfaceLabel, wrap]);
+    return () => {
+      clearTimeout(timer);
+      resumeParsing.current = undefined;
+      cancelAnimationFrame(parseFrame);
+      cancelAnimationFrame(collapseFrame.current);
+    };
+  }, [jsonSections, key, lineBreak, readOnly, sourceFolding, strictJSON, surfaceLabel, wrap]);
 
   useLayoutEffect(() => {
     resizeSourceText(host.current, view.current, textSize);
@@ -740,33 +896,31 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       set scrollTop(value) {
         if (view.current) view.current.scrollDOM.scrollTop = Math.max(0, value);
       },
-      restoreScrollTop(value) {
-        if (view.current) restoreSourceTop(view.current, value);
+      location(jsonTarget) {
+        return view.current ? sourceLocation(view.current, jsonTarget) : undefined;
+      },
+      historySnapshot() {
+        const state = view.current?.state;
+        if (!state || state.readOnly || !(undoDepth(state) || redoDepth(state))) return;
+        return snapshotHistory(state, renderedValue.current, changedChars.current);
       },
       replaceContent(value) {
         const editor = view.current;
         if (!editor || editor.state.readOnly) return;
-        const doc = sourceDocument(value);
-        editor.dispatch({
-          changes: { from: 0, to: editor.state.doc.length, insert: doc },
-          selection: { anchor: clamp(editor.state.selection.main.head, doc.length) },
-          annotations: isolateHistory.of("full"),
-          userEvent: "input.format",
-          scrollIntoView: true,
-        });
+        editor.dispatch(replaceDocument(editor.state, sourceDocument(value), true));
         editor.focus();
       },
       readSelection() {
         const state = view.current?.state;
-        return state?.doc.sliceString(state.selection.main.from, state.selection.main.to) ?? "";
+        return state?.sliceDoc(state.selection.main.from, state.selection.main.to) ?? "";
       },
-      replaceSelection(value, cursor) {
+      replaceSelection(value, start, end) {
         const editor = view.current;
         if (!editor || editor.state.readOnly) return;
         const { from, to } = editor.state.selection.main;
         editor.dispatch({
           changes: { from, to, insert: sourceDocument(value) },
-          selection: { anchor: from + cursor },
+          selection: { anchor: from + start, head: from + end },
           annotations: isolateHistory.of("full"),
           userEvent: "input.format",
           scrollIntoView: true,
@@ -804,6 +958,11 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       focus() {
         view.current?.focus();
       },
+      select() {
+        if (!view.current) return;
+        view.current.focus();
+        selectAll(view.current);
+      },
       goToLine(line) {
         if (view.current) goToSourceLine(view.current, line);
       },
@@ -827,11 +986,15 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       },
       undo() {
         const currentView = view.current;
-        return currentView ? undo(currentView) : false;
+        if (!currentView || !undo(currentView)) return false;
+        currentView.focus();
+        return true;
       },
       redo() {
         const currentView = view.current;
-        return currentView ? redo(currentView) : false;
+        if (!currentView || !redo(currentView)) return false;
+        currentView.focus();
+        return true;
       },
     }),
     [],
@@ -840,6 +1003,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   function collapseSections() {
     const currentView = view.current;
     if (!currentView || !sectionsReady) return;
+    resumeParsing.current?.();
     const { doc } = currentView.state;
     function step() {
       if (!currentView || view.current !== currentView || currentView.state.doc !== doc) {

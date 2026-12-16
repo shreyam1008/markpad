@@ -1,11 +1,79 @@
 import { foldEffect, foldedRanges, unfoldEffect } from "@codemirror/language";
 import { EditorSelection, type StateEffect, type Text } from "@codemirror/state";
-import { EditorView, type KeyBinding } from "@codemirror/view";
+import {
+  Decoration,
+  EditorView,
+  drawSelection,
+  type DecorationSet,
+  type KeyBinding,
+} from "@codemirror/view";
+
+import { mapJSONSelection } from "./json-format";
 
 export interface SourceRange {
   from: number;
   to: number;
 }
+
+export interface SourceLocation {
+  anchor: number;
+  head: number;
+  scroll?: ReturnType<EditorView["scrollSnapshot"]>;
+  folds?: DecorationSet;
+}
+
+// A mode change is navigation within one document. Preserve the direction
+// of the selection as well as the viewport, including horizontal scrolling.
+// If the user scrolled away from an old caret, don't let typing land offscreen.
+export function sourceLocation(view: EditorView, jsonTarget?: string | Text): SourceLocation {
+  const { state, scrollDOM } = view;
+  const { from, to, empty } = state.selection.main;
+  let { anchor, head } = state.selection.main;
+  if (scrollDOM.clientHeight) {
+    // DOM rectangles are in scaled viewport pixels; clientWidth, clientHeight
+    // and scrollTop are unscaled. Mixing them loses edge clicks above 100%.
+    const box = scrollDOM.getBoundingClientRect();
+    const top = box.top - view.documentTop;
+    const first = view.lineBlockAtHeight(top);
+    const height = scrollDOM.clientHeight * view.scaleY;
+    const last = view.lineBlockAtHeight(top + height - 1);
+    const rect = empty ? view.coordsAtPos(head) : null;
+    const gutter = view.dom.querySelector(".cm-gutters")?.getBoundingClientRect().right ?? box.left;
+    const hidden = empty
+      ? !rect ||
+        rect.bottom <= box.top ||
+        rect.top >= box.top + height ||
+        rect.right < gutter ||
+        rect.left > box.left + scrollDOM.clientWidth * view.scaleX
+      : to < first.from || from > last.to;
+    if (hidden) {
+      const y = Math.max(box.top, view.documentTop + first.top) + view.defaultLineHeight / 2;
+      head = anchor = view.posAtCoords({ x: gutter + 1, y }) ?? first.from;
+    }
+  }
+  if (jsonTarget !== undefined) {
+    const after = typeof jsonTarget === "string" ? jsonTarget.replace(/\r\n?/g, "\n") : jsonTarget;
+    return mapJSONSelection(state.doc, after, { anchor, head });
+  }
+  return { anchor, head, scroll: view.scrollSnapshot(), folds: foldedRanges(state) };
+}
+
+// CodeMirror paints its range rectangles *behind* the lines. An opaque active
+// line otherwise hides the end of a drag and all of a single-line selection.
+// One mark per range also gives selected syntax tokens a readable foreground.
+const selected = Decoration.mark({ class: "cm-selectedText" });
+const activeLine = Decoration.line({ class: "cm-activeLine" });
+export const sourceSelection = [
+  drawSelection({ drawRangeCursor: false }),
+  EditorView.decorations.compute(["selection", "doc"], (state) => {
+    const { main, ranges } = state.selection;
+    const marks = ranges
+      .filter((range) => !range.empty)
+      .map(({ from, to }) => selected.range(from, to));
+    if (marks.length) return Decoration.set(marks);
+    return Decoration.set([activeLine.range(state.doc.lineAt(main.head).from)]);
+  }),
+];
 
 export type SourceScroll = "start" | "page-up" | "page-down" | "end";
 

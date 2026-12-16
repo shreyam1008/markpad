@@ -79,6 +79,7 @@ The release binary embeds the compiled frontend and runs it in the system webvie
 - **Image preview** — Inline image display for PNG, JPG, GIF, WebP, BMP, etc.
 - **Relative Markdown images** — Saved notes resolve local image paths beside the `.md` file through a bounded native reader
 - **Document modes** — Markdown has Editor, Split, Preview, and Source. Plain text and code have Editor and Viewer. PDFs use the OS viewer, images show inline, and other binary files get info cards
+- **Pick up where you clicked** — [Carry the selection into Editor](docs/behavior.md#selecting-copying-and-changing-views), jump to a line with `Ctrl/Cmd+G`, or copy without line numbers and see a confirmation
 - **Real code editing** — CodeMirror provides incremental language-aware editing, line numbers, bracket matching, and bounded undo history
 - **Responsive source viewers** — Markdown and plain text wrap safely; long code lines stay inside their own local scroll region
 - **Large files** — Scroll, search, and jump to lines in large UTF-8 files. Use a wider scrollbar, page and file-end buttons, and text zoom that keeps your place. Fold common source formats offline. JSON preview indentation leaves the source intact. Edit supported files up to 8 MiB
@@ -193,6 +194,7 @@ JavaScript grammar on a full parse of the fixture: 46.51 ms versus 102.96 ms.
 
 | Version | Name | Highlights |
 |---------|------|------------|
+| 0.15.5 | Selection and editing | Shared positions, copy feedback, faster large-file typing, Markdown block indentation, recent tab Undo and draft recovery fixes |
 | 0.15.4 | Text and JSON views | Numbered Editor and read-only Viewer, independent reading positions, undoable JSON formatting, and display-only indentation |
 | 0.15.3 | Faster source reading | Wider scrollbars, page and file-end buttons, anchored zoom, offline folds for seven formats, and faster warm preview switches |
 | 0.15.2 | Continuous large-file viewing | Continuous scrolling, line jumps, bidirectional find, and nested JSON folds in preview and editor |

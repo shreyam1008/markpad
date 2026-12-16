@@ -51,6 +51,9 @@ type Document struct {
 	ViewTop     int          `json:"view_top,omitempty"`
 	Cursor      int          `json:"cursor,omitempty"`
 	SourceState *SourceState `json:"source_state,omitempty"`
+
+	// The editor has reported a pending change since the last recovery write.
+	DraftPending bool `json:"-"`
 }
 
 type Bookmark struct {
@@ -132,7 +135,7 @@ func (s *Store) Load() (*Session, error) {
 		return s.recoverCorruptSession(data, err)
 	}
 	if len(sess.Documents) == 0 {
-		doc := NewDocument("", "# Untitled\n\n")
+		doc := NewDocument("", "")
 		sess.Documents = []*Document{doc}
 		sess.ActiveID = doc.ID
 	}
@@ -150,7 +153,9 @@ func (s *Store) Load() (*Session, error) {
 }
 
 func newDefaultSession() *Session {
-	doc := NewDocument("", defaultDraftContent)
+	// A new profile opens a blank editor. Only the first edit should mark it
+	// dirty, so the native close guard can tell it from an untouched draft.
+	doc := NewDocument("", "")
 	return &Session{ActiveID: doc.ID, Documents: []*Document{doc}}
 }
 

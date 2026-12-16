@@ -1,10 +1,12 @@
 import { availableViews, defaultView, fileType } from "./documents";
+import type { SourceLocation } from "./source-editor";
 import type { SessionState, ViewMode } from "./types";
 
 export interface WorkspaceState {
   session: SessionState;
   content: string;
   contentVersion: number;
+  location?: SourceLocation;
   viewMode: ViewMode;
   status: string;
   ready: boolean;
@@ -13,7 +15,7 @@ export interface WorkspaceState {
 export type WorkspaceAction =
   | { type: "loaded"; session: SessionState; content: string }
   | { type: "session"; session: SessionState }
-  | { type: "document"; session: SessionState; content: string }
+  | { type: "document"; session: SessionState; content: string; location?: SourceLocation }
   | { type: "view"; mode: ViewMode }
   | { type: "status"; status: string };
 
@@ -52,6 +54,7 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
     case "document":
       return {
         ...state,
+        location: action.location,
         session: action.session,
         content: action.content,
         contentVersion: state.contentVersion + 1,
