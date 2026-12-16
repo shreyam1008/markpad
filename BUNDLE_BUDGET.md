@@ -17,6 +17,10 @@ against the local 0.15.4 build). The entry is **1,496,089 B** of JavaScript
 and **172,710 B** of CSS. The deferred diagram script remains **5,606,737 B**.
 There are no new dependencies.
 
+Published executable sizes: Linux amd64 **19,207,272 B**, Windows amd64
+**19,630,080 B**, and macOS arm64 **17,948,738 B**. The AppImage is
+7,238,848 B, Windows Setup is 7,209,007 B, and the macOS DMG is 7,515,588 B.
+
 Three paired WebKitGTK trials against v0.15.4 measured **990 → 945 ms** to
 first content for a 13 KB Markdown note, **934 → 917 ms** for a 5.06 MiB JSON
 preview and **856 → 809 ms** for a 128 MiB disk-backed log. Warm switches
