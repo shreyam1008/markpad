@@ -458,7 +458,7 @@ Policy: https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai
 - [x] Reserve Quillpane: product `9MZDJLQ6V8L3`, submission `1152921505701821886`.
 - [x] Build MSIX `0.13.3.0` for Windows 11 x64; MakeAppx and Microsoft upload validation passed.
 - [x] Save free worldwide public availability and Productivity properties.
-- [x] Publish and verify HTTPS privacy notice: https://quillpane.shreyam1008.com.np/privacy.html
+- [x] Publish and verify HTTPS privacy notice: https://quillpane.shreyam1008.com.np/privacy
 - [x] Owner saves IARC declaration; dashboard age ratings Complete (Everyone / 3+).
 - [x] Save English description, four features, short description and developer name.
 - [x] Enter runFullTrust justification and reviewer functional-test instructions.

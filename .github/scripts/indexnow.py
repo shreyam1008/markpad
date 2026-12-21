@@ -15,7 +15,7 @@ PAGES = {
     "index.html": BASE,
     "markdown-editor-windows/index.html": BASE + "markdown-editor-windows/",
     "markdown-task-board/index.html": BASE + "markdown-task-board/",
-    "privacy.html": BASE + "privacy.html",
+    "privacy.html": BASE + "privacy",
 }
 MARKER = ".well-known/indexnow-deployment.json"
 

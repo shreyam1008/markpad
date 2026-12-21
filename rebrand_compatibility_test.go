@@ -78,6 +78,13 @@ func TestRebrandPreservesDurableIdentities(t *testing.T) {
 		{"docs/index.html", []string{
 			"<link rel=\"canonical\" href=\"https://quillpane.shreyam1008.com.np/\" />",
 		}},
+		// Cloudflare Pages redirects the .html URL to /privacy.
+		{"docs/privacy.html", []string{
+			`rel="canonical" href="https://quillpane.shreyam1008.com.np/privacy"`,
+			`property="og:url" content="https://quillpane.shreyam1008.com.np/privacy"`,
+		}},
+		{"docs/sitemap.xml", []string{`<loc>https://quillpane.shreyam1008.com.np/privacy</loc>`}},
+		{"packaging/legacy-site/privacy.html", []string{`content="0; url=https://quillpane.shreyam1008.com.np/privacy"`}},
 	}
 
 	for _, check := range checks {
