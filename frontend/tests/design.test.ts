@@ -25,7 +25,7 @@ describe("design contract", () => {
       "--mp-focus",
       "--mp-titlebar-height",
       "--mp-document-rail-height",
-      "--mp-format-rail-height",
+      "--mp-find-height",
       "--mp-status-height",
       "--mp-sidebar-width",
       "--mp-history-width",
@@ -106,6 +106,19 @@ describe("design contract", () => {
     expect(app).toContain("clampFloatingPosition");
     expect(app).toContain('visibility: contextMenu.placed ? "visible" : "hidden"');
     expect(floating).toContain("DEFAULT_VIEWPORT_GUTTER = 8");
+  });
+
+  test("keeps the document in place while changing modes, formatting and finding", async () => {
+    const styles = await source("../src/styles.css");
+    expect(styles).toMatch(
+      /\.document-rail \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\)/,
+    );
+    expect(styles).toMatch(/\.dirty-slot \{[^}]*flex: 0 0 /);
+    expect(styles).toMatch(/\.file-find \{[^}]*position: absolute/);
+    expect(styles).toMatch(/\.format-menu > \.document-menu-items,[^{]*\{[^}]*position: absolute/);
+    expect(styles).not.toContain(".source-rail");
+    expect(styles).toMatch(/\.viewer-md ul \{[^}]*list-style-type: disc/);
+    expect(styles).toMatch(/\.viewer-md ol \{[^}]*list-style-type: decimal/);
   });
 
   test("opens history without shifting the document and guards async snapshots", async () => {

@@ -83,11 +83,13 @@ export function HelpContent({
         </p>
         <p>
           Drag across text and choose Copy selection in the bottom bar. A brief message confirms the
-          copy. In Markdown, use Preview for rendered text or Source for the original markup.
+          copy. Click the line and column there to jump to a line. In Markdown, use Preview for
+          rendered text or Source for the original markup.
         </p>
         <p>
           In Preview, press Enter or Shift+Enter to move between Find results and Escape to select
-          the match. In Split, turn off Sync scroll to read each pane independently.
+          the match. Open Format in Editor or Split to style Markdown. In Split, turn off Sync
+          scroll to read each pane independently.
         </p>
       </section>
       <section className="help-section">

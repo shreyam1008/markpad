@@ -17,7 +17,13 @@ import { useCopyFeedback } from "./ClipboardFeedback";
 import { DiskTextViewer, type DiskPosition, type DiskTextHandle } from "./DiskTextViewer";
 import { FindBar } from "./FindBar";
 import { Code2, Copy, ExternalLink, Pencil, RefreshCw } from "./icons";
-import { FoldControls, LineJump, SourceReadingControls } from "./SourceNavigation";
+import {
+  DocumentTools,
+  FoldControls,
+  LineJump,
+  SourceReadingControls,
+  useLinePosition,
+} from "./SourceNavigation";
 
 type Operation = "open" | "find" | "edit" | "copy" | "jump";
 const noFolds: readonly TextFold[] = [];
@@ -76,6 +82,7 @@ export function LargeTextViewer({
   const [findInfo, setFindInfo] = useState("");
   const request = useRef<{ active: AbortController; operation: Operation }>(undefined);
   const buffer = useRef<BufferedTextHandle>(null);
+  const positionField = useLinePosition();
   const disk = useRef<DiskTextHandle>(null);
   const lastMatch = useRef<{ offset: number; end: number }>(undefined);
   const buffered = preview?.document != null;
@@ -332,8 +339,7 @@ export function LargeTextViewer({
 
   return (
     <div className="large-text-viewer">
-      <div className="source-rail">
-        <span className="source-rail-label">Read-only</span>
+      <DocumentTools>
         <div className="source-navigation">
           {preview && preview.size <= preview.editLimit && (
             <button
@@ -401,12 +407,12 @@ export function LargeTextViewer({
             <ExternalLink />
           </button>
         </div>
-        <span className="source-rail-space" />
-        <LineJump
-          onJump={(line) => void jump(line)}
-          disabled={!!busy || (!buffered && rowCount === undefined)}
-        />
-      </div>
+      </DocumentTools>
+      <LineJump
+        position={buffered ? positionField : undefined}
+        onJump={(line) => void jump(line)}
+        disabled={!!busy || (!buffered && rowCount === undefined)}
+      />
       {findOpen && (
         <FindBar
           query={query}
@@ -445,6 +451,7 @@ export function LargeTextViewer({
             path={path}
             textSize={textSize}
             position={opened?.location ?? saved?.buffers[layout]}
+            positionField={positionField}
             onLeave={rememberBuffer}
           />
         )}

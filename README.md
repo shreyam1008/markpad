@@ -90,11 +90,11 @@ The release binary embeds the compiled frontend and runs it in the system webvie
 - **Sidebar Outline** — Real-time markdown Table of Contents outline that scroll-syncs the editor and viewer panes
 - **Rich right-click** — Star, File Info, Open Folder, Copy Path, Close, Delete
 - **File info** — Click (i) in the title bar for name, path, size, type, modified date, and Open Folder
-- **Formatting toolbar** — Bold, italic, headings, code, links, images, lists, tables, blockquotes
+- **Format menu** — Open it in Markdown Editor or Split for bold, italic, headings, code, links, images, lists, tables and blockquotes
 - **Auto-list continuation** — Enter continues bullets, numbered lists, task lists. Empty prefix ends the list
 - **Find** — `Ctrl+F` with wrap-around
 - **Autosaved drafts** — Unsaved work survives app close
-- **Status bar** — File type, line/word/char counts, reading time, encoding
+- **Status bar** — Page controls, Copy selection, text zoom and file statistics. In numbered views, click the line and column to jump
 - **In-app changelog** — Help > Changelog shows version history
 - **Themes and settings** — Light, dark, system, five color themes, interface scale, reduced motion, and a single keyboard catalog
 - **Smart quotes** — Enable English curly quotes and apostrophes in Settings → Writing
@@ -120,7 +120,7 @@ Quillpane stays lightweight by treating file families differently:
 
 | Family | Behavior |
 |--------|----------|
-| Markdown | Editor, Split, Preview, read-only Source, formatting toolbar |
+| Markdown | Editor, Split, Preview, read-only Source, Format menu |
 | Code/config | Editor and read-only Viewer with offline highlighting for supported formats |
 | Text/logs | Numbered Editor and read-only Viewer with line jumps and text zoom |
 | PDF | Read-only handoff to the operating system PDF viewer |
@@ -194,6 +194,7 @@ JavaScript grammar on a full parse of the fixture: 46.51 ms versus 102.96 ms.
 
 | Version | Name | Highlights |
 |---------|------|------------|
+| 0.15.6 | More room to read | Compact document and status bars, read-only selection, floating Find and stable Markdown views |
 | 0.15.5 | Selection and editing | Shared positions, copy feedback, faster large-file typing, Markdown block indentation, recent tab Undo and draft recovery fixes |
 | 0.15.4 | Text and JSON views | Numbered Editor and read-only Viewer, independent reading positions, undoable JSON formatting, and display-only indentation |
 | 0.15.3 | Faster source reading | Wider scrollbars, page and file-end buttons, anchored zoom, offline folds for seven formats, and faster warm preview switches |

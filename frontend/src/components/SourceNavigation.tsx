@@ -1,4 +1,16 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 
 import { DEFAULT_PREFERENCES, TEXT_SIZE_MAX, TEXT_SIZE_MIN } from "../preferences";
 import { shortcutLabel } from "../shortcuts";
@@ -12,9 +24,119 @@ import {
   ChevronsUpDown,
   Copy,
   ChevronUp,
+  Ellipsis,
   Minus,
   Plus,
+  Type,
 } from "./icons";
+
+// Keep the commands with the pane that owns them, including buffered and
+// disk-backed previews. Neither a selection nor a mode needs another row.
+type Slots = { actions: HTMLElement | null; status: HTMLElement | null };
+export const DocumentSlots = createContext<Slots | null>(null);
+
+export function DocumentTools({
+  children,
+  slot = "actions",
+}: {
+  children: ReactNode;
+  slot?: keyof Slots;
+}) {
+  const slots = useContext(DocumentSlots);
+  if (!slots) return children;
+  return slots[slot] && createPortal(children, slots[slot]);
+}
+
+// Formatting opens on demand. Other document actions stay inline until
+// the available pane (including sidebar and UI scale) gets too narrow.
+export function DocumentMenu({ format, children }: { format?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const title = format ? "Format Markdown" : "More document actions";
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: Event) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function choose(event: MouseEvent) {
+      const target = event.target instanceof Element ? event.target.closest("button") : null;
+      if (!target || target === trigger.current || !root.current?.contains(target)) return;
+      setOpen(false);
+      if (root.current.contains(document.activeElement))
+        trigger.current?.focus({ preventScroll: true });
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
+    }
+    window.addEventListener("pointerdown", dismiss, true);
+    window.addEventListener("click", choose);
+    window.addEventListener("focusin", dismiss, true);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("pointerdown", dismiss, true);
+      window.removeEventListener("click", choose);
+      window.removeEventListener("focusin", dismiss, true);
+      window.removeEventListener("keydown", escape, true);
+    };
+  }, [open]);
+  return (
+    <div className={format ? "format-menu" : "document-menu"} ref={root}>
+      <button
+        type="button"
+        className="document-action menu-trigger"
+        ref={trigger}
+        title={title}
+        aria-label={title}
+        aria-expanded={open}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setOpen(!open)}
+      >
+        {format ? (
+          <>
+            <Type />
+            <span className="source-button-label">Format</span>
+            <ChevronDown />
+          </>
+        ) : (
+          <Ellipsis />
+        )}
+      </button>
+      <div className="document-menu-items">{children}</div>
+    </div>
+  );
+}
+
+// Update only the position field during a drag, without serializing the
+// selection or rerendering the workspace on cursor movement.
+function createLinePosition() {
+  let input: HTMLInputElement | null = null;
+  let label = "";
+  function update(state: EditorState) {
+    const { head } = state.selection.main;
+    const line = state.doc.lineAt(head);
+    label = `Ln ${line.number}, Col ${head - line.from + 1}`;
+    if (input) input.placeholder = label;
+  }
+  return {
+    update,
+    bind(node: HTMLInputElement | null) {
+      input = node;
+      if (input && label) input.placeholder = label;
+    },
+    extension: EditorView.updateListener.of((change) => {
+      if (change.selectionSet || change.docChanged) update(change.state);
+    }),
+  };
+}
+
+export function useLinePosition() {
+  return useMemo(() => createLinePosition(), []);
+}
 
 const scrollControls = [
   ["start", "Beginning of file", ArrowUpToLine],
@@ -29,7 +151,10 @@ function CopySelection({ read, select }: { read(): string; select(): void }) {
   const copyText = useCopyText();
   const selectAll = useEffectEvent(select);
   useEffect(() => {
-    const workspace = slot.current?.closest(".document-workspace, .large-text-viewer");
+    const root = slot.current?.closest(".markpad-main, .document-workspace, .large-text-viewer");
+    const workspace = root?.matches(".markpad-main")
+      ? root.querySelector(".document-workspace, .large-text-viewer")
+      : root;
     // When focus is on a document control (even Save or the active tab),
     // the browser would select UI and only the mounted fragment of the file.
     const keydown = (event: KeyboardEvent) => {
@@ -46,7 +171,7 @@ function CopySelection({ read, select }: { read(): string; select(): void }) {
         ) ||
         (event.target !== document.body &&
           !workspace?.contains(event.target) &&
-          !event.target.closest(".document-rail, .format-rail, .markpad-sidebar, .app-titlebar")) ||
+          !event.target.closest(".document-rail, .status-bar, .markpad-sidebar, .app-titlebar")) ||
         workspace?.closest("[inert]")
       )
         return;
@@ -119,8 +244,8 @@ export function SourceReadingControls({
   disabled?: boolean;
 }) {
   return (
-    <div className="source-rail source-reading-controls">
-      <fieldset className="source-navigation" aria-label="Scroll document">
+    <DocumentTools slot="status">
+      <fieldset className="source-navigation source-scroll" aria-label="Scroll document">
         {scrollControls.map(([action, label, Icon]) => (
           <button
             key={action}
@@ -136,7 +261,7 @@ export function SourceReadingControls({
         ))}
       </fieldset>
       <CopySelection read={readSelection} select={onSelectAll} />
-      <fieldset className="source-navigation" aria-label="Text zoom">
+      <fieldset className="source-navigation source-zoom" aria-label="Text zoom">
         <button
           type="button"
           className="icon-btn"
@@ -167,7 +292,7 @@ export function SourceReadingControls({
           <Plus />
         </button>
       </fieldset>
-    </div>
+    </DocumentTools>
   );
 }
 
@@ -209,40 +334,60 @@ export function FoldControls({
   );
 }
 
-export function LineJump({ onJump, disabled }: { onJump(line: number): void; disabled?: boolean }) {
+export function LineJump({
+  onJump,
+  disabled,
+  position,
+}: {
+  onJump(line: number): void;
+  disabled?: boolean;
+  position?: ReturnType<typeof useLinePosition>;
+}) {
   const [line, setLine] = useState("");
   return (
-    <form
-      className="source-navigation source-line-jump"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const target = Number(line);
-        if (Number.isSafeInteger(target) && target > 0) onJump(target);
-      }}
-    >
-      <input
-        inputMode="numeric"
-        pattern="[0-9]+"
-        required
-        aria-label="Go to line"
-        title={`Go to line (${shortcutLabel("navigation.line")})`}
-        placeholder="Line"
-        value={line}
-        disabled={disabled}
-        onChange={(event) => setLine(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    <DocumentTools slot="status">
+      <form
+        className="source-navigation source-line-jump"
+        onSubmit={(event) => {
           event.preventDefault();
-          event.stopPropagation();
-          event.currentTarget
-            .closest(".document-workspace, .large-text-viewer")
-            ?.querySelector<HTMLElement>(".cm-content, .large-text-disk")
-            ?.focus({ preventScroll: true });
+          const target = Number(line);
+          if (Number.isSafeInteger(target) && target > 0) onJump(target);
         }}
-      />
-      <button type="submit" className="document-action" disabled={disabled || !line}>
-        Go
-      </button>
-    </form>
+      >
+        <input
+          ref={position?.bind}
+          inputMode="numeric"
+          pattern="[0-9]+"
+          required
+          aria-label="Go to line"
+          title={`Go to line (${shortcutLabel("navigation.line")})`}
+          placeholder={position ? undefined : "Go to line"}
+          value={line}
+          disabled={disabled}
+          onChange={(event) => setLine(event.target.value)}
+          onBlur={(event) => {
+            if (event.relatedTarget !== event.currentTarget.nextElementSibling) setLine("");
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget
+              .closest(".markpad-main, .document-workspace, .large-text-viewer")
+              ?.querySelector<HTMLElement>(".cm-content, .large-text-disk")
+              ?.focus({ preventScroll: true });
+          }}
+        />
+        <button
+          type="submit"
+          className="document-action"
+          disabled={disabled || !line}
+          onBlur={() => setLine("")}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          Go
+        </button>
+      </form>
+    </DocumentTools>
   );
 }

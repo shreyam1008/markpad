@@ -105,7 +105,7 @@ Task files opt in with `<!-- quillpane:tasks -->` on their first line. New → T
 
 | Family | Behavior |
 |---|---|
-| Markdown (`md`, `markdown`, `mdx`) | Editor, Split, rendered Preview, and read-only Source; formatting toolbar |
+| Markdown (`md`, `markdown`, `mdx`) | Editor, Split, rendered Preview, and read-only Source; Format menu |
 | Code/config | Editor and read-only Viewer; bounded offline highlighting |
 | Text/log/CSV | Numbered Editor and read-only Viewer |
 | Image | Local inline preview; read-only |
@@ -201,6 +201,7 @@ simultaneous publication or silently leaving an old store release behind.
 
 | Version | Highlights |
 |---|---|
+| 0.15.6 | Read-only selection, compact document and status bars, floating Format and Find, Markdown list markers |
 | 0.15.5 | Visible selections, copy feedback, editing at the Viewer position, Markdown block edits, recent tab Undo and lower typing latency |
 | 0.15.4 | Numbered Editor and Viewer for TXT and JSON, with undoable JSON formatting and display-only indentation |
 | 0.15.3 | Wider source scrollbars, page navigation, anchored text zoom, offline folds in seven formats, and a validated preview cache |

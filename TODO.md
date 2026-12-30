@@ -1,5 +1,11 @@
 # TODO
 
+## 0.15.6 — More room to read
+
+- [x] Move document actions and navigation into the existing header and status bar.
+- [x] Hide editing cues in Viewer and Source while retaining selection, copying and position.
+- [x] Check Markdown lists, floating Format and Find, and stable pane geometry at 80–150% interface scale.
+
 ## 0.15.5 — Selection and editing
 
 - [x] Keep selections visible, confirm copying and carry the current position into Editor.

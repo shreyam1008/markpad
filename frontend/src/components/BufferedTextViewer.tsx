@@ -24,6 +24,7 @@ import {
   languageHasSourceFolds,
   loadCodeLanguage,
 } from "./CodeEditor";
+import type { useLinePosition } from "./SourceNavigation";
 
 export interface BufferedTextHandle {
   find(
@@ -49,6 +50,7 @@ interface Props {
   plain?: boolean;
   textSize: number;
   position?: SourceLocation;
+  positionField: ReturnType<typeof useLinePosition>;
   onLeave(position: SourceLocation): void;
 }
 
@@ -76,7 +78,17 @@ function findInBuffer(
 }
 
 export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function BufferedTextViewer(
-  { content, lineBreak = "\n", path, folds, plain = false, textSize, position, onLeave },
+  {
+    content,
+    lineBreak = "\n",
+    path,
+    folds,
+    plain = false,
+    textSize,
+    position,
+    positionField,
+    onLeave,
+  },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -107,6 +119,7 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
         codeSyntaxHighlighting,
         lineNumbers(),
         sourceSelection,
+        positionField.extension,
         EditorState.readOnly.of(true),
         EditorState.lineSeparator.of(lineBreak),
         EditorView.editable.of(false),
@@ -130,6 +143,7 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
           : []),
       ],
     });
+    positionField.update(state);
     const view = new EditorView({
       state,
       parent: host.current,
@@ -147,7 +161,7 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
       editor.current = null;
       view.destroy();
     };
-  }, [content, folds, lineBreak, path, plain]);
+  }, [content, folds, lineBreak, path, plain, positionField]);
 
   useImperativeHandle(
     ref,

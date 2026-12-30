@@ -60,11 +60,11 @@ const steps: DriveStep[] = [
     },
   },
   {
-    element: ".format-rail",
+    element: ".format-menu > .menu-trigger",
     popover: {
       title: "Format Markdown",
       description:
-        "Apply headings, emphasis, links, lists, tables, quotes, and code fences. Markdown lists continue on Enter. Your file remains ordinary Markdown text.",
+        "Open Format in Editor or Split to apply headings, emphasis, links, lists, tables, quotes, and code fences. Markdown lists continue on Enter.",
     },
   },
   {

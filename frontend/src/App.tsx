@@ -38,10 +38,12 @@ import {
   List,
   ListOrdered,
   ListTodo,
+  LockKeyhole,
   Minus,
   Pencil,
   Quote,
   Redo2,
+  RotateCcw,
   Save,
   SquarePen,
   Star,
@@ -56,6 +58,7 @@ import { ProductTour } from "./components/ProductTour";
 import { QuitDialog } from "./components/QuitDialog";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { Sidebar } from "./components/Sidebar";
+import { DocumentMenu, DocumentSlots } from "./components/SourceNavigation";
 import {
   applyPreferencesToDocument,
   DEFAULT_PREFERENCES,
@@ -208,6 +211,15 @@ function ModalLayer({
     title = "Changelog";
     body = (
       <div className="space-y-3">
+        <section>
+          <h3 className="font-bold">0.15.6 · More room to read</h3>
+          <p>
+            Viewer and Source hide the editing caret and current-line highlight. Click the line and
+            column in the status bar to jump to a line. Page controls, Copy selection and zoom share
+            that bar. Markdown formatting opens from the document bar, and Find opens over the page
+            so the text stays in place.
+          </p>
+        </section>
         <section>
           <h3 className="font-bold">0.15.5 · Selection and editing</h3>
           <p>
@@ -484,6 +496,12 @@ function App() {
   const [startupError, setStartupError] = useState("");
   const [openError, setOpenError] = useState("");
   const [activeDirty, setActiveDirty] = useState(false);
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null);
+  const [statusSlot, setStatusSlot] = useState<HTMLDivElement | null>(null);
+  const slots = useMemo(
+    () => ({ actions: actionSlot, status: statusSlot }),
+    [actionSlot, statusSlot],
+  );
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [stats, setStats] = useState("");
   const [undoAvailable, setUndoAvailable] = useState(false);
@@ -523,6 +541,9 @@ function App() {
   const activeType = fileType(active?.path, active?.kind);
   const modes = availableViews(activeType, active);
   const readOnly = !!active?.previewOnly || isReadOnly(activeType);
+  const reading =
+    readOnly || state.viewMode === "source" || (state.viewMode === "viewer" && !active?.taskBoard);
+  const showSave = !readOnly && (!reading || activeDirty || !active?.path);
   const canUndoInView =
     !readOnly &&
     state.viewMode !== "source" &&
@@ -1446,8 +1467,14 @@ function App() {
           onContext={(note, x, y) => setContextMenu({ note, x, y, placed: false })}
           onOutline={(line) => workspace.current?.goToLine(line)}
         />
-        <main className="markpad-main flex-1 min-w-0 flex flex-col overflow-hidden bg-surface">
-          <div className="document-rail flex items-center justify-between px-4 py-2 border-b border-border-soft gap-3 min-h-[44px]">
+        <main
+          className="markpad-main flex-1 min-w-0 flex flex-col overflow-hidden bg-surface"
+          data-reading={reading}
+        >
+          <div
+            className="document-rail items-center border-b border-border-soft"
+            data-preview={!!active?.previewOnly}
+          >
             <div className="document-tab flex items-center gap-2 min-w-0">
               <span className="document-title font-semibold text-sm truncate max-w-[220px]">
                 {active?.path || active?.taskBoard ? active.title : "Untitled"}
@@ -1460,11 +1487,13 @@ function App() {
               >
                 <Info className="h-3.5 w-3.5" />
               </button>
-              {activeDirty && (
-                <span className="document-dirty text-[13px] font-bold text-unsaved whitespace-nowrap">
-                  Unsaved
-                </span>
-              )}
+              <span className="dirty-slot">
+                {activeDirty && (
+                  <span className="document-dirty text-[13px] font-bold text-unsaved whitespace-nowrap">
+                    Unsaved
+                  </span>
+                )}
+              </span>
               {active && (
                 <button
                   className="document-tab-close"
@@ -1495,6 +1524,7 @@ function App() {
                     key={mode}
                     className={`view-btn ${state.viewMode === mode ? "active" : ""}`}
                     aria-label={label}
+                    title={label}
                     aria-pressed={state.viewMode === mode}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => chooseView(mode)}
@@ -1505,70 +1535,89 @@ function App() {
                 );
               })}
             </div>
-            <div className="document-actions flex gap-1.5 flex-shrink-0">
-              <button
-                className="icon-btn"
-                disabled={!canUndoInView || !undoAvailable}
-                aria-label="Undo"
-                title="Undo"
-                onClick={() => workspace.current?.undo()}
-              >
-                <Undo2 />
-              </button>
-              <button
-                className="icon-btn"
-                disabled={!canUndoInView || !redoAvailable}
-                aria-label="Redo"
-                title="Redo"
-                onClick={() => workspace.current?.redo()}
-              >
-                <Redo2 />
-              </button>
-              {!readOnly && (
-                <button
-                  className="document-action document-action-secondary px-3 py-1.5 rounded-lg text-xs font-semibold bg-hover text-muted hover:bg-border"
-                  disabled={!activeDirty}
-                  title="Revert changes to the last saved or opened text"
-                  onMouseDown={(event) => {
-                    if (document.activeElement?.closest("#editor-container"))
-                      event.preventDefault();
-                  }}
-                  onClick={() => void workspace.current?.revert()}
-                >
-                  Revert
-                </button>
+            <div className="document-actions">
+              {reading && (
+                <span className="reading-label" title="Read-only">
+                  <LockKeyhole />
+                  <span>Read-only</span>
+                </span>
               )}
-              {!readOnly && (
+              {activeType === "md" &&
+                (state.viewMode === "markdown" || state.viewMode === "split") && (
+                  <DocumentMenu format key={active?.id}>
+                    <div className="format-rail">
+                      {toolbar.map(([action, Icon, title], index) => (
+                        <span className="contents" key={action}>
+                          {[3, 6, 8, 11, 14].includes(index) && <span className="tb-sep" />}
+                          <button
+                            className={`tb ${Icon ? "" : "txt"}`}
+                            title={title}
+                            aria-label={action === "codeblock" ? "Code block" : title}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => workspace.current?.format(action)}
+                          >
+                            {Icon ? <Icon /> : title}
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </DocumentMenu>
+                )}
+              <DocumentMenu>
+                <div ref={setActionSlot} className="source-document-tools" />
+                {!reading && (
+                  <>
+                    <button
+                      className="icon-btn"
+                      disabled={!canUndoInView || !undoAvailable}
+                      aria-label="Undo"
+                      title="Undo"
+                      onClick={() => workspace.current?.undo()}
+                    >
+                      <Undo2 />
+                    </button>
+                    <button
+                      className="icon-btn"
+                      disabled={!canUndoInView || !redoAvailable}
+                      aria-label="Redo"
+                      title="Redo"
+                      onClick={() => workspace.current?.redo()}
+                    >
+                      <Redo2 />
+                    </button>
+                  </>
+                )}
+                {showSave && (
+                  <button
+                    className="document-action document-action-secondary px-3 py-1.5 rounded-lg text-xs font-semibold bg-hover text-muted hover:bg-border"
+                    disabled={!activeDirty}
+                    aria-label="Revert"
+                    title="Revert changes to the last saved or opened text"
+                    onMouseDown={(event) => {
+                      if (document.activeElement?.closest("#editor-container"))
+                        event.preventDefault();
+                    }}
+                    onClick={() => void workspace.current?.revert()}
+                  >
+                    <RotateCcw />
+                    <span>Revert</span>
+                  </button>
+                )}
+              </DocumentMenu>
+              {showSave && (
                 <button
                   className="document-action document-action-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent text-accent-text hover:bg-accent-hover"
+                  aria-label="Save"
+                  title="Save"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => void workspace.current?.save()}
                 >
                   <Save className="h-3.5 w-3.5" />
-                  Save
+                  <span>Save</span>
                 </button>
               )}
             </div>
           </div>
-
-          {activeType === "md" && (state.viewMode === "markdown" || state.viewMode === "split") && (
-            <div className="format-rail flex items-center gap-0.5 px-3 py-1 border-b border-border-soft bg-surface overflow-x-auto">
-              {toolbar.map(([action, Icon, title], index) => (
-                <span className="contents" key={action}>
-                  {[3, 6, 8, 11, 14].includes(index) && <span className="tb-sep" />}
-                  <button
-                    className={`tb ${Icon ? "" : "txt"}`}
-                    title={title}
-                    aria-label={action === "codeblock" ? "Code block" : title}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => workspace.current?.format(action)}
-                  >
-                    {Icon ? <Icon /> : title}
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
 
           {openError && (
             <section className="external-change-banner open-error" role="alert">
@@ -1587,52 +1636,54 @@ function App() {
             </section>
           )}
           <div className="document-stage relative flex-1 flex overflow-hidden">
-            {!state.ready ? (
-              <output className="m-auto text-sm text-muted">Opening documents…</output>
-            ) : active?.previewOnly ? (
-              <LargeTextViewer
-                key={`${active.id}:${active.path}`}
-                note={active}
-                memory={previewMemory}
-                cache={previewCache}
-                textSize={preferences.textSize}
-                findOpen={findOpen}
-                onCloseFind={() => setFindOpen(false)}
-                onDocument={loadDocument}
-                onStats={setStats}
-                onStatus={setStatus}
-                onTextZoom={adjustTextZoom}
-              />
-            ) : (
-              <DocumentWorkspace
-                key={`${active?.id ?? "empty"}-${state.contentVersion}`}
-                ref={workspace}
-                note={activeDocument}
-                initialContent={state.content}
-                initialLocation={state.location}
-                positions={positions}
-                viewMode={state.viewMode}
-                textSize={preferences.textSize}
-                smartQuotes={preferences.smartQuotes}
-                themeKey={`${preferences.palette}-${preferences.themeMode}-${prefersDark}`}
-                findOpen={findOpen}
-                onCloseFind={() => setFindOpen(false)}
-                onSession={acceptSession}
-                onDocument={replaceDocument}
-                onDirty={setActiveDirty}
-                onStatus={setStatus}
-                onStats={setStats}
-                onOutline={setOutline}
-                onHistoryAvailability={updateHistoryAvailability}
-                onTextZoom={adjustTextZoom}
-                onEditTaskSource={(offset) => {
-                  const source = workspace.current?.getContent() ?? state.content;
-                  const line = source.slice(0, offset).split("\n").length - 1;
-                  chooseView("markdown");
-                  requestAnimationFrame(() => workspace.current?.goToLine(line));
-                }}
-              />
-            )}
+            <DocumentSlots value={slots}>
+              {!state.ready ? (
+                <output className="m-auto text-sm text-muted">Opening documents…</output>
+              ) : active?.previewOnly ? (
+                <LargeTextViewer
+                  key={`${active.id}:${active.path}`}
+                  note={active}
+                  memory={previewMemory}
+                  cache={previewCache}
+                  textSize={preferences.textSize}
+                  findOpen={findOpen}
+                  onCloseFind={() => setFindOpen(false)}
+                  onDocument={loadDocument}
+                  onStats={setStats}
+                  onStatus={setStatus}
+                  onTextZoom={adjustTextZoom}
+                />
+              ) : (
+                <DocumentWorkspace
+                  key={`${active?.id ?? "empty"}-${state.contentVersion}`}
+                  ref={workspace}
+                  note={activeDocument}
+                  initialContent={state.content}
+                  initialLocation={state.location}
+                  positions={positions}
+                  viewMode={state.viewMode}
+                  textSize={preferences.textSize}
+                  smartQuotes={preferences.smartQuotes}
+                  themeKey={`${preferences.palette}-${preferences.themeMode}-${prefersDark}`}
+                  findOpen={findOpen}
+                  onCloseFind={() => setFindOpen(false)}
+                  onSession={acceptSession}
+                  onDocument={replaceDocument}
+                  onDirty={setActiveDirty}
+                  onStatus={setStatus}
+                  onStats={setStats}
+                  onOutline={setOutline}
+                  onHistoryAvailability={updateHistoryAvailability}
+                  onTextZoom={adjustTextZoom}
+                  onEditTaskSource={(offset) => {
+                    const source = workspace.current?.getContent() ?? state.content;
+                    const line = source.slice(0, offset).split("\n").length - 1;
+                    chooseView("markdown");
+                    requestAnimationFrame(() => workspace.current?.goToLine(line));
+                  }}
+                />
+              )}
+            </DocumentSlots>
             {historyOpen && active && !active.previewOnly && (
               <HistoryPanel
                 key={active.id}
@@ -1656,9 +1707,14 @@ function App() {
               />
             ) : null}
           </div>
-          <div className="status-bar flex justify-between items-center px-4 py-1 text-[11px] text-muted border-t border-border-soft min-h-[26px]">
-            <span>{state.status}</span>
-            <span>{stats}</span>
+          <div className="status-bar flex items-center border-t border-border-soft">
+            <div className="source-reading-controls" ref={setStatusSlot} />
+            <span className="status-message" title={state.status}>
+              {state.status}
+            </span>
+            <span className="status-stats" title={stats}>
+              {stats}
+            </span>
           </div>
         </main>
       </div>

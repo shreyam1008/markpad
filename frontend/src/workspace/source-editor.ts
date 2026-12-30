@@ -70,7 +70,7 @@ export const sourceSelection = [
     const marks = ranges
       .filter((range) => !range.empty)
       .map(({ from, to }) => selected.range(from, to));
-    if (marks.length) return Decoration.set(marks);
+    if (marks.length || state.readOnly) return Decoration.set(marks);
     return Decoration.set([activeLine.range(state.doc.lineAt(main.head).from)]);
   }),
 ];

@@ -76,7 +76,7 @@ import {
   type SourceScroll,
 } from "../workspace/source-editor";
 import { Code2, Copy } from "./icons";
-import { FoldControls, LineJump } from "./SourceNavigation";
+import { DocumentTools, FoldControls, LineJump, useLinePosition } from "./SourceNavigation";
 
 /**
  * The small imperative surface shared with the legacy textarea editor.
@@ -367,7 +367,7 @@ export const codeSurfaceTheme = EditorView.theme({
   },
   ".cm-content": {
     minHeight: "100%",
-    padding: "24px 28px 64px",
+    padding: "var(--mp-space-8) var(--mp-space-8) 64px",
     caretColor: "var(--mp-accent)",
   },
   ".cm-line": {
@@ -379,7 +379,7 @@ export const codeSurfaceTheme = EditorView.theme({
     color: "var(--mp-faint)",
     fontFamily: "var(--mp-font-code)",
     fontSize: "calc(var(--markpad-code-size, 14px) - 1px)",
-    padding: "0 8px 0 14px",
+    padding: "0 var(--mp-space-4)",
   },
   ".cm-activeLine, .cm-activeLineGutter": {
     backgroundColor: "var(--mp-hover)",
@@ -412,9 +412,9 @@ export const codeSurfaceTheme = EditorView.theme({
 });
 
 export const codeReaderTheme = EditorView.theme({
-  "&, .cm-gutters": { backgroundColor: "var(--mp-paper)" },
-  ".cm-content": { padding: "var(--mp-space-4) var(--mp-space-6)" },
-  ".cm-gutters": { padding: "0 var(--mp-space-3)", color: "var(--mp-muted)" },
+  "&.cm-editor, & .cm-gutters": { backgroundColor: "var(--mp-paper)" },
+  "& .cm-content": { caretColor: "transparent" },
+  ".cm-cursorLayer": { display: "none" },
 });
 
 const markpadHighlightStyle = HighlightStyle.define([
@@ -576,6 +576,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
+  const positionField = useLinePosition();
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
   const latestValue = useRef(value);
@@ -608,7 +609,13 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   onHistoryAvailabilityRef.current = onHistoryAvailability;
   smartQuotesRef.current = smartQuotes;
 
-  useEffect(() => {
+  // Set the initial size before creating the view. A resize snapshot taken
+  // on mount would replace the incoming scroll target with the top of the file.
+  useLayoutEffect(() => {
+    resizeSourceText(host.current, view.current, textSize);
+  }, [textSize]);
+
+  useLayoutEffect(() => {
     const target = host.current;
     if (!target) return;
     const initialValue = latestValue.current;
@@ -648,7 +655,8 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       lineNumbers(),
       language.current.of([]),
       sourceSelection,
-      highlightActiveLineGutter(),
+      positionField.extension,
+      ...(sourceFolding ? [foldGutter(), keymap.of(foldKeymap)] : []),
       ...(lineBreak !== "\n"
         ? [
             EditorState.lineSeparator.of(lineBreak),
@@ -659,6 +667,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       ...(readOnly
         ? [codeReaderTheme]
         : [
+            highlightActiveLineGutter(),
             bracketMatching(),
             history(),
             indentOnInput(),
@@ -720,6 +729,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
             selection: selection ?? { anchor: clamp(position?.cursor ?? 0, doc.length) },
             extensions,
           });
+    positionField.update(state);
     const currentView = new EditorView({
       state,
       parent: target,
@@ -746,7 +756,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       currentView.destroy();
       if (view.current === currentView) view.current = null;
     };
-  }, [getInitialPosition, lineBreak, readOnly, snapshot, wrap]);
+  }, [getInitialPosition, lineBreak, positionField, readOnly, snapshot, sourceFolding, wrap]);
 
   useEffect(() => {
     const currentView = view.current;
@@ -858,7 +868,6 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         effects: language.current.reconfigure([
           largeJSON ? parser.of(extension) : extension,
           defer,
-          sourceFolding ? [foldGutter(), keymap.of(foldKeymap)] : [],
           markdown
             ? EditorState.transactionExtender.of((tx) => {
                 if (!tx.docChanged) return null;
@@ -882,10 +891,6 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       cancelAnimationFrame(collapseFrame.current);
     };
   }, [jsonSections, key, lineBreak, readOnly, sourceFolding, strictJSON, surfaceLabel, wrap]);
-
-  useLayoutEffect(() => {
-    resizeSourceText(host.current, view.current, textSize);
-  }, [textSize]);
 
   useImperativeHandle(
     ref,
@@ -1026,8 +1031,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
 
   return (
     <>
-      <div className="source-rail source-document-tools">
-        {readOnly && <span className="source-rail-label">Read-only</span>}
+      <DocumentTools>
         {jsonAction && strictJSON && (
           <button
             type="button"
@@ -1063,20 +1067,22 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
         {onCopy && (
           <button
             type="button"
-            className="icon-btn"
+            className="document-action source-copy"
             title={copyLabel}
             aria-label={copyLabel}
             disabled={!value.length}
             onClick={onCopy}
           >
             <Copy />
+            <span className="source-button-label">{copyLabel}</span>
           </button>
         )}
-        <output className="source-rail-space source-rail-label">
-          {collapsing ? "Finding sections…" : ""}
-        </output>
-        <LineJump onJump={(line) => view.current && goToSourceLine(view.current, line)} />
-      </div>
+        {collapsing && <output className="sr-only">Finding sections…</output>}
+      </DocumentTools>
+      <LineJump
+        position={positionField}
+        onJump={(line) => view.current && goToSourceLine(view.current, line)}
+      />
       {markdownLimited && <p className="large-text-notice">{markdownSyntaxNotice}</p>}
       <div
         ref={host}

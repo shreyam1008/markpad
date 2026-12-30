@@ -41,7 +41,8 @@ Do not add gradients, glass, backdrop blur, ornamental illustrations, or card gr
 
 The shell must not move when a file becomes dirty, a button becomes active, history opens, controls appear, or content loads.
 
-- Title bar, document rail, format rail, status bar, sidebar, and icon controls use the fixed geometry tokens.
+- Title bar, document rail, status bar, sidebar, and icon controls use the fixed geometry tokens.
+- Keep view buttons in a stable grid column. Reserve the dirty indicator and selection action slots. Format and Find float over the document, and compact controls respond to the scaled pane width.
 - Reserve space for persistent actions. If space is limited, move low-priority actions to overflow; do not let adjacent controls jump.
 - Use `min-width: 0` and truncation for variable labels. Never let a file name resize the surrounding rail.
 - State changes may alter paint, opacity, or transform. They may not animate width, height, margin, padding, grid tracks, or pane size.
@@ -62,7 +63,7 @@ Avoid timers, looping animations, layout measurement loops, and broad React rere
 | ----------------- | ------------------------------ | ------------------------------------------------ |
 | App title bar     | `--mp-titlebar-height`         | 36 px, fixed, draggable except controls          |
 | Document rail     | `--mp-document-rail-height`    | 42 px, fixed                                     |
-| Format rail       | `--mp-format-rail-height`      | 34 px, fixed when present                        |
+| Find overlay      | `--mp-find-height`             | 34 px, outside document flow                     |
 | Status rail       | `--mp-status-height`           | 26 px, fixed                                     |
 | Sidebar           | `--mp-sidebar-width`           | 244 px default; responsive token overrides only  |
 | Collapsed sidebar | `--mp-sidebar-collapsed-width` | 44 px fixed                                      |
@@ -128,8 +129,10 @@ lines. Grammars initialize on first bounded highlighting, on every platform.
 Ordinary code views keep selectable newline-aligned blocks. Large-file previews
 use CodeMirror's read-only viewport for bounded buffers, with line numbers and
 JSON fold controls. Files beyond the buffer scroll through disk-backed source
-rows. Both retain code width and text zoom. Source rails use the same compact
-actions and fold and line controls in preview and editor. The find rail keeps
+rows. Both retain code width and text zoom. The document bar holds source
+actions and folding. Line navigation and zoom share the status bar.
+Numbered Viewer and Editor use the same gutters, insets and range colors.
+Only Editor draws a current line or caret. The Find overlay keeps
 focus in the query as matches are revealed, applying the quiet grouping and
 focus return studied in [ZenNotes](docs/zennotes-spacing-study-2026-09.md).
 CodeMirror editing stays incremental

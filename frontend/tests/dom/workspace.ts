@@ -42,6 +42,7 @@ const { useHotkeys } = await import("@tanstack/react-hotkeys");
 const { createHotkeyDefinitions } = await import("../../src/shortcuts");
 const { DeleteDialog } = await import("../../src/components/DeleteDialog");
 const { DocumentWorkspace } = await import("../../src/components/DocumentWorkspace");
+const { DocumentSlots } = await import("../../src/components/SourceNavigation");
 const note: NoteInfo = {
   id: "note",
   title: "note.txt",
@@ -203,6 +204,8 @@ assert.equal(backendDirty, true, "the retried recovery remains unsaved");
 assert.equal(handle.current!.getContent(), retryContent, "flush never replaces the editor source");
 const input = window.document.querySelector(".cm-content")!;
 const view = EditorView.findFromDOM(input as unknown as HTMLElement)!;
+assert.ok(view.dom.querySelector(".cm-activeLine"), "typing has a current-line cue");
+assert.ok(view.dom.querySelector(".cm-activeLineGutter"), "the editor marks the line number");
 await act(async () => {
   const end = view.state.doc.length;
   view.dispatch({ selection: { anchor: end } });
@@ -280,6 +283,18 @@ const formattedJSON =
   '{\r\n  "id": 9007199254740993,\r\n  "items": [\r\n    1,\r\n    2\r\n  ]\r\n}\r\n';
 const jsonNote: NoteInfo = { ...note, path: "data.json", title: "data.json", kind: "code" };
 const positions = new Map<string, DocumentPosition>();
+const actions = window.document.createElement("div");
+const status = window.document.createElement("div");
+const main = window.document.createElement("main");
+main.className = "markpad-main";
+actions.className = "document-rail";
+status.className = "status-bar";
+window.document.body.append(main);
+main.append(actions, element, status);
+const slots = {
+  actions: actions as unknown as HTMLElement,
+  status: status as unknown as HTMLElement,
+};
 async function showDocument(
   viewMode: "viewer" | "markdown" | "split",
   document = jsonNote,
@@ -287,32 +302,31 @@ async function showDocument(
 ) {
   await act(async () => {
     handle.current?.rememberReadingPosition(viewMode);
-    root.render(
-      createElement(DocumentWorkspace, {
-        key: document.path || document.id,
-        ref: handle,
-        note: document,
-        initialContent,
-        positions,
-        viewMode,
-        textSize: 16,
-        smartQuotes: true,
-        themeKey: "light",
-        findOpen: false,
-        onCloseFind: noop,
-        onSession: noop,
-        onDocument: async () => undefined,
-        onDirty: (dirty: boolean) => {
-          reportedDirty = dirty;
-        },
-        onStatus: noop,
-        onStats: noop,
-        onOutline: noop,
-        onHistoryAvailability: noop,
-        onTextZoom: noop,
-        onEditTaskSource: noop,
-      }),
-    );
+    const workspace = createElement(DocumentWorkspace, {
+      key: document.path || document.id,
+      ref: handle,
+      note: document,
+      initialContent,
+      positions,
+      viewMode,
+      textSize: 16,
+      smartQuotes: true,
+      themeKey: "light",
+      findOpen: false,
+      onCloseFind: noop,
+      onSession: noop,
+      onDocument: async () => undefined,
+      onDirty: (dirty: boolean) => {
+        reportedDirty = dirty;
+      },
+      onStatus: noop,
+      onStats: noop,
+      onOutline: noop,
+      onHistoryAvailability: noop,
+      onTextZoom: noop,
+      onEditTaskSource: noop,
+    });
+    root.render(createElement(DocumentSlots, { value: slots }, workspace));
   });
 }
 
@@ -322,6 +336,16 @@ async function showJSON(viewMode: "viewer" | "markdown") {
 }
 let reader = await showJSON("viewer");
 assert.equal(reader.state.readOnly, true);
+assert.equal(reader.dom.querySelector(".cm-activeLine, .cm-activeLineGutter"), null);
+assert.equal(reader.contentDOM.getAttribute("aria-readonly"), "true");
+assert.equal(reader.contentDOM.contentEditable, "false");
+assert.equal(element.querySelector(".source-navigation, .selection-action"), null);
+assert.ok(status.querySelector(".source-zoom"));
+assert.ok(status.querySelector(".source-scroll"));
+assert.equal(
+  status.querySelector<HTMLInputElement>(".source-line-jump input")?.placeholder,
+  "Ln 1, Col 1",
+);
 assert.equal(reader.hasFocus, true, "keyboard commands reach the viewer without a click");
 assert.equal(reader.state.doc.lines, 2);
 const jsonWrites = draftWrites.length;
@@ -343,10 +367,17 @@ assert.equal(
 const keyStart = originalJSON.indexOf("items");
 await act(async () => {
   reader.dispatch({ selection: { anchor: keyStart + 5, head: keyStart } });
-  element.querySelector<HTMLInputElement>('[aria-label="Go to line"]')!.focus();
+  status.querySelector<HTMLInputElement>('[aria-label="Go to line"]')!.focus();
 });
 await press("a", { ctrlKey: true, code: "KeyA" });
 assert.equal(reader.state.selection.main.head, keyStart, "line input owns Select All");
+assert.equal(
+  status.querySelector<HTMLInputElement>(".source-line-jump input")?.placeholder,
+  `Ln 1, Col ${keyStart + 1}`,
+  "the status field follows the head of a backward selection",
+);
+await press("Escape");
+assert.equal(reader.hasFocus, true);
 assert.equal(element.querySelector(".cm-selectedText")?.textContent, "items");
 assert.equal(
   element.querySelector(".cm-line.cm-activeLine"),
@@ -354,7 +385,7 @@ assert.equal(
   "selection is not painted over",
 );
 await act(async () => {
-  element.querySelector<HTMLButtonElement>('[aria-label="Indent JSON"]')!.click();
+  actions.querySelector<HTMLButtonElement>('[aria-label="Indent JSON"]')!.click();
 });
 assert.equal(reader.state.sliceDoc(), formattedJSON, "Viewer indents its display only");
 assert.equal(
@@ -370,8 +401,9 @@ let jsonEditor = await showJSON("markdown");
 assert.equal(jsonEditor.state.sliceDoc(), originalJSON, "Editor starts from unindented source");
 assert.equal(jsonEditor.state.selection.main.anchor, keyStart + 5);
 assert.equal(jsonEditor.state.selection.main.head, keyStart);
+assert.equal(jsonEditor.contentDOM.getAttribute("aria-readonly"), null);
 await act(async () => {
-  element.querySelector<HTMLButtonElement>('[aria-label="Format JSON"]')!.click();
+  actions.querySelector<HTMLButtonElement>('[aria-label="Format JSON"]')!.click();
 });
 assert.equal(handle.current!.getContent(), formattedJSON, "Format JSON edits the draft");
 assert.equal(reportedDirty, true);
@@ -429,10 +461,15 @@ await press("Escape");
 assert.equal(window.getSelection().toString(), "here", "Cancel restores the Preview selection");
 await act(async () => commands.unmount());
 await showDocument("split", md, article);
+assert.equal(actions.querySelector(".split-scroll-rail")?.getAttribute("aria-pressed"), "true");
+assert.equal(actions.querySelector('[aria-label="Format JSON"]'), null);
+assert.equal(status.querySelector(".source-line-jump"), null);
+assert.equal(status.querySelectorAll(".source-zoom").length, 1);
 const split = element.querySelector("textarea")!;
 assert.equal(split.selectionStart, start, "Split returns to the same occurrence after CRLF");
 assert.equal(split.selectionEnd, start + 4);
 await showDocument("markdown", md, article);
+assert.equal(actions.querySelector(".split-scroll-rail"), null);
 assert.equal(split.selectionEnd, start + 4, "leaving Split preserves the shared textarea range");
 for (const shiftKey of [false, true]) {
   await act(async () => {
@@ -502,7 +539,7 @@ for (const doc of [md, jsonNote]) {
   await showDocument("markdown", tab, before);
   await act(async () => {
     if (doc === md) handle.current!.format("bold");
-    else element.querySelector<HTMLButtonElement>('[aria-label="Format JSON"]')!.click();
+    else actions.querySelector<HTMLButtonElement>('[aria-label="Format JSON"]')!.click();
   });
   const after = handle.current!.getContent();
   assert.notEqual(after, before);
@@ -584,6 +621,7 @@ assert.ok(backendContent.length > 0);
 await act(async () => {
   root.unmount();
 });
+assert.equal(actions.childElementCount + status.childElementCount, 0);
 await window.happyDOM.close();
 console.log(
   "Workspace DOM: recovery, delayed save, smart quotes, Markdown and JSON navigation/undo passed",

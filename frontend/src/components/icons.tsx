@@ -31,6 +31,7 @@ import {
   List as ListNode,
   ListOrdered as ListOrderedNode,
   ListTodo as ListTodoNode,
+  LockKeyhole as LockKeyholeNode,
   Minus as MinusNode,
   Monitor as MonitorNode,
   Moon as MoonNode,
@@ -123,6 +124,7 @@ export const Link = icon(LinkNode);
 export const List = icon(ListNode);
 export const ListOrdered = icon(ListOrderedNode);
 export const ListTodo = icon(ListTodoNode);
+export const LockKeyhole = icon(LockKeyholeNode);
 export const Minus = icon(MinusNode);
 export const Monitor = icon(MonitorNode);
 export const Moon = icon(MoonNode);

@@ -236,9 +236,9 @@ jobs:
           body: |
             ## What's new in ${{ github.ref_name }}
 
-            - See the entire selection across lines, copy without line numbers and get a brief confirmation. Click in Viewer, then switch to Editor to type at that exact spot.
-            - Type faster in large text and JSON files. Use Ctrl/Cmd+G to jump to a line in numbered views, or search rendered Markdown with Find.
-            - Indent selected Markdown lines with Tab and Shift+Tab. Undo recent edits across tabs, undo Revert, and keep pending drafts when quitting immediately after typing. [Editing guide](https://github.com/shreyam1008/markpad/blob/${{ github.ref_name }}/docs/behavior.md#selecting-copying-and-changing-views).
+            - Read more lines at once. Viewer and Markdown Source hide the editing caret and current-line highlight. Selections use one color across text and line breaks.
+            - Jump to a line, page through the document, copy a selection and zoom from the status bar. Switch between numbered Viewer and Editor without losing your place.
+            - Open Format from the document bar in Markdown Editor or Split. Find opens over the page, and Preview shows bullets and numbered lists again. [Reading and editing guide](https://github.com/shreyam1008/markpad/blob/${{ github.ref_name }}/docs/behavior.md#views).
 
             ## Install
 
@@ -251,6 +251,7 @@ jobs:
             - `markpad` — standalone Linux binary
             - `markpad_*_amd64.deb` — Debian/Ubuntu package
             - `Markpad.AppImage` — portable AppImage
+            - `quillpane_*_amd64.snap` — Snap package with a separate SHA-256 file
 
             **Windows:** `markpad-setup.exe` — installer with Start Menu + Desktop shortcuts
 

@@ -64,8 +64,9 @@ import {
 } from "./CodeEditor";
 import { ExternalChangeBanner } from "./ExternalChangeBanner";
 import { FindBar } from "./FindBar";
+import { Link } from "./icons";
 import { SaveConflictDialog } from "./SaveConflictDialog";
-import { SourceReadingControls } from "./SourceNavigation";
+import { DocumentTools, SourceReadingControls } from "./SourceNavigation";
 import { TaskDocument } from "./TaskDocument";
 
 const DRAFT_DELAY = 350;
@@ -1602,19 +1603,21 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           inert={!!saveConflict}
         >
           {viewMode === "split" && (
-            <div className="split-scroll-rail">
+            <DocumentTools>
               <button
-                className="confirm-btn"
+                className="document-action split-scroll-rail"
+                aria-label={`Sync scroll: ${syncScroll ? "On" : "Off"}`}
+                title={`Sync scroll: ${syncScroll ? "On" : "Off"}. Follow reading progress across both panes.`}
                 aria-pressed={syncScroll}
                 onClick={() => {
                   expectedScroll.current = {};
                   setSyncScroll((current) => !current);
                 }}
               >
-                Sync scroll: {syncScroll ? "On" : "Off"}
+                <Link />
+                <span className="source-button-label">Sync scroll</span>
               </button>
-              <span>Scroll either pane to follow the same reading progress.</span>
-            </div>
+            </DocumentTools>
           )}
           {findOpen && !(showViewer && type === "md" && isTaskDocument(content)) && (
             <FindBar

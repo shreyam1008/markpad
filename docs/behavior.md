@@ -55,6 +55,15 @@ Opening another file never writes the current draft to its source path. Pending 
 Ordinary Markdown has **Editor** for changing the raw Markdown, **Source**
 for reading it with line numbers, **Preview**
 for the rendered document, and **Split** for Editor and Preview side by side.
+Open **Format** in Editor or Split to apply Markdown to the selection.
+The link button in Split toggles synchronized scrolling. Find and Format
+open over the document so the top of the page stays put.
+
+In **Viewer** and **Source**, the editing caret and current-line highlight
+are hidden. The status bar holds page navigation, **Copy selection** and
+text zoom. On narrow windows, use **More document actions** for extra
+commands. If you switch to reading with unsaved edits, you can still save
+or revert the draft.
 
 For TXT and JSON, **Viewer** sits next to **Editor** in the document bar.
 Both show line numbers and offer **Go to line** and **Find**. Editor changes
@@ -101,7 +110,8 @@ Saved files open in their reading view by default: Preview for Markdown and View
 - Returning to an open document restores its view and reading position.
   Directed selections and folds are in-session state; reloading or restoring
   another version discards stale ranges.
-- In a numbered view, **Ctrl/Cmd+G** focuses **Go to line**. Enter a line
+- In a numbered view, click the line and column in the status bar or press
+  **Ctrl/Cmd+G** to focus **Go to line**. Enter a line
   number and press **Enter** to jump or **Escape** to keep your place.
 - In Markdown, **Tab** indents the selected lines and **Shift+Tab** removes
   one indent. Either change takes one Undo. Select link text and press

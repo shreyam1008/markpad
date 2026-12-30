@@ -10,6 +10,13 @@ Quillpane uses Go, Wails and the OS WebView. Go embeds only the generated produc
 
 See [task planning and calendar](docs/tasks-release-design-2026-09.md) for earlier sizes, and the [badge/shared-renderer follow-up](docs/performance-followup-2026-09.md) for large-code measurements.
 
+## Quillpane 0.15.6, 2026-12-30
+
+The stripped local Linux amd64 build is **19,219,616 B** (+12,288 B
+against the local 0.15.5 build). The main bundle contains **1,499,357 B**
+of JavaScript and **183,495 B** of CSS. The deferred diagram script is
+unchanged at **5,606,737 B**. No dependencies were added.
+
 ## Quillpane 0.15.5, 2026-12-16
 
 The stripped local Linux amd64 build is **19,207,328 B** (+28,672 B
