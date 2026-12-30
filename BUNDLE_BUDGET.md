@@ -170,6 +170,57 @@ The higher memory use appeared on the first write. It did not grow by
 another document's worth on each edit. This short test does not establish
 long-term memory use.
 
+### Wails and Electrobun with Go on Linux
+
+**December 30, 2026.** Two small Go hosts ran the same split view: a
+textarea and Quillpane 0.15.7's [Markdown renderer](frontend/src/preview/render.ts).
+The [desktop decision](docs/architecture.md#why-keep-wails-for-the-go-desktop-app)
+is to keep Wails. Startup ranges overlapped and median memory use differed
+by less than 1 MiB. These measurements cover one preview, with the rest
+of the editor excluded.
+
+| Linux x64, system WebView | Wails 3.2.0 | [Electrobun 2.0.8](https://github.com/blackboardsh/electrobun/releases/tag/v2.0.8) |
+|---|---:|---:|
+| Launch to preview, median (range) | 249.8 ms (243.3–253.3) | 255.2 ms (251.6–258.1) |
+| Process-tree PSS, median | 146.4 MiB | 147.3 MiB |
+| 16 sequential reads through Go, median (range) | 7 ms (6–7) | 3 ms (3–4) |
+| Uncompressed files needed to run | 10,610,048 B | 12,806,834 B |
+| Same files in a tar archive, Zstandard level 3 | 4.14 MiB | 3.62 MiB |
+
+Both ran on the same four logical CPUs of an Intel Core Ultra 7 270K Plus
+under Ubuntu 26.04.1, with Go 1.27.5 (`-trimpath -ldflags="-s -w"`),
+GTK 3.24.52, WebKitGTK 2.52.6, software rendering and JavaScriptCore
+JIT disabled. Bun 1.5.0 built the same 330,546 bytes of HTML and JavaScript.
+Wails embedded the files. Electrobun used its Go SDK, core, native wrapper,
+`libasar`, preload scripts and loose assets. Sizes exclude system libraries,
+installers and update tools. Neither host bundled Chromium or used a Bun
+or Cottontail runtime.
+
+One warm-up per host preceded four alternating pairs on the same Xvfb
+display and session bus. Each launch used a fresh profile with IPv4 and
+IPv6 sockets blocked. Timing ran from process launch to a Go acknowledgement
+after two animation frames with the preview populated. We omitted the
+150 ms sleep in [Electrobun's Go example](https://github.com/blackboardsh/electrobun/blob/v2.0.8/docs/src/content/docs/electrobun/guides/hello-world-go.mdx#L127)
+so neither host waited artificially. Wails ran first and started desktop
+portal services. The warm-ups took 475 ms for Wails and 256 ms for
+Electrobun. Process-tree PSS includes the Go host and WebKit's network
+and content processes, sampled 550 ms after the acknowledgement.
+
+Go read a 15,818-byte UTF-8 note with 80 sections, Devanagari text and a Go
+code block. The separate batch timed 16 more reads of the same cached file
+from JavaScript, checking each reply. Wails used `Call.ByName`; Electrobun
+used native JSON messages and a small cgo adapter for the core's queue
+wakeup descriptor. The batch excludes rendering. Its 4 ms difference
+does not predict large-file or typing performance.
+
+All eight 590 × 760 preview images matched pixel for pixel. After clicking
+the editor, appending `!` and copying all text returned the expected 15,819
+bytes in every run. In two additional keyboard-only trials per host, Wails
+accepted the edit both times. Electrobun did not acknowledge it within two
+seconds either time; clicking and retrying worked in the second trial.
+This needs a check with a desktop window manager before drawing conclusions
+about focus on other systems.
+
 ## Quillpane 0.15.6, 2026-12-30
 
 The stripped local Linux amd64 build is **19,219,616 B** (+12,288 B

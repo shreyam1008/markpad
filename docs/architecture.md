@@ -46,6 +46,21 @@ declared session-bus name with the same executable profile name. Windows
 reserves both generations' mutex names and forwards absolute file paths
 through the message window both versions understand.
 
+### Why keep Wails for the Go desktop app?
+
+The [December 2026 Linux comparison](../BUNDLE_BUDGET.md#wails-and-electrobun-with-go-on-linux)
+found similar preview startup times and memory use with Electrobun's Go SDK.
+Both hosts compile Go to native code and run the frontend in the system
+WebView. Bun compiles the browser assets at build time. Its executable AOT
+option has no role in either Go host.
+
+Electrobun was faster at repeated small reads in the test. A switch would
+still require adapting the [desktop bridge](../frontend/src/wails3.ts),
+45 generated Go service calls and the [large-file preview endpoint](../frontend/src/workspace/text-preview.ts).
+Keep Wails unless a full editor trial shows a user-visible benefit and
+verifies keyboard focus, saved preferences across origins, file handoff,
+close protection and draft recovery.
+
 ## Desktop updates
 
 `updates.go` performs an on-demand, timeout-bounded GitHub stable-release check from Help. It sends no document data. Installer downloads are bounded by the release asset size and checked against its SHA-256 digest before installation. A clean session is required; Windows hands the verified setup to a detached wait-for-exit helper, and Linux updates the current portable executable or package with authorization when needed, then restarts the app. Store-managed installations keep their store update path.
