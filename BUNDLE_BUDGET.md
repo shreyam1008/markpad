@@ -17,6 +17,22 @@ against the local 0.15.5 build). The main bundle contains **1,499,357 B**
 of JavaScript and **183,495 B** of CSS. The deferred diagram script is
 unchanged at **5,606,737 B**. No dependencies were added.
 
+Published executable sizes: Linux amd64 **19,219,560 B**, Windows amd64
+**19,644,416 B**, and macOS arm64 **17,965,250 B**. The AppImage is
+7,238,848 B, Windows Setup is 7,210,816 B, and the macOS DMG is 7,518,410 B.
+
+Across three paired WebKitGTK trials, median time to first content in
+0.15.5 and 0.15.6 was **974 → 960 ms** for a 13 KB Markdown note,
+**902 → 892 ms** for a synthetic 5 MiB JSON file and **843 → 835 ms** for
+a 128 MiB disk-backed log. Warm switches between two 3 MiB JSON buffers
+took **39.5 ms** on both builds. These are local measurements with
+instrumentation and fresh profiles.
+
+Eight paired trials measured the time from the first input of a 24-key
+burst to the second animation frame after the last input. Medians were
+**301.5 → 302.5 ms** for 37,000 lines of plain text and **220 → 234 ms**
+for an 8 MiB JSON file. All recovery drafts matched the typed bytes.
+
 ## Quillpane 0.15.5, 2026-12-16
 
 The stripped local Linux amd64 build is **19,207,328 B** (+28,672 B

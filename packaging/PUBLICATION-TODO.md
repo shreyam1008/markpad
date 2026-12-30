@@ -1,8 +1,48 @@
 # Publication execution checklist
 
-Updated: 2026-12-16. Existing logo and compatibility identifiers stay unchanged.
+Updated: 2026-12-30. Existing logo and compatibility identifiers stay unchanged.
 
-## Current release: 0.15.5
+## Current release: 0.15.6
+
+Source: [`4651c33`](https://github.com/shreyam1008/markpad/commit/4651c3314356bb3df81efba721fbb18ba83f9c5d).
+[Main CI](https://github.com/shreyam1008/markpad/actions/runs/52688250641)
+and the [release workflow](https://github.com/shreyam1008/markpad/actions/runs/52688250615)
+passed. All ten downloads returned HTTP 200 and matched their published sizes
+and SHA-256 digests. The Linux standalone, `.deb` and AppImage contain the
+same executable. Windows Setup and MSIX contain the standalone Windows
+executable. The macOS arm64 DMG and ZIP match in executable and version
+metadata. The Snap checksum, metadata and executable version passed.
+
+| Channel | State on 30 December 2026 |
+|---|---|
+| GitHub | [**0.15.6 published**](https://github.com/shreyam1008/markpad/releases/tag/v0.15.6) as the latest stable release |
+| Website / signed APT | [**0.15.6 live**](https://quillpane.shreyam1008.com.np/#downloads). The homepage and Windows guide link to the new downloads. Both package indexes match the signed `InRelease`, and the `.deb` matches GitHub byte for byte. The [public HTTPS install and removal](https://github.com/shreyam1008/markpad/actions/runs/52688250615/job/163062178488) passed |
+| Scoop | [**0.15.6 live**](https://github.com/shreyam1008/scoop-bucket/pull/22), merge `f029903`. The public manifest matches the Setup URL and SHA-256. Windows install, version, uninstall and autoupdate checks passed [before](https://github.com/shreyam1008/scoop-bucket/actions/runs/52689606983) and [after merge](https://github.com/shreyam1008/scoop-bucket/actions/runs/52689823126) |
+| WinGet | [**0.15.6 submitted**](https://github.com/microsoft/winget-pkgs/pull/521602) for `ShreyamAdhikari.Markpad`. All three manifests passed schema 1.28 validation. The installer URL and SHA-256 match the release. Upstream PR, manifest, URL, domain and policy checks passed. Installer validation and review are pending. [0.15.5](https://github.com/microsoft/winget-pkgs/pull/507903) is merged |
+| Microsoft Store | **0.15.6.0 in certification**. Partner Center validated the x64 MSIX for Windows Desktop and accepted submission 5 with automatic publication after certification. Pricing and targeting are unchanged. The [India catalog](https://apps.microsoft.com/detail/9MZDJLQ6V8L3?gl=IN) still lists **0.14.2.0** |
+| Snap Store | **0.13.4 candidate, revision 1**. The 0.15.6 Snap and checksum are on GitHub. Once the publisher configures `SNAPCRAFT_STORE_CREDENTIALS`, run [Publish verified Snap artifact](https://github.com/shreyam1008/markpad/actions/workflows/snap-publish.yml) for `v0.15.6` and test the candidate before promotion |
+| Flathub | **Unpublished**. The [portal PR](https://github.com/shreyam1008/markpad/pull/12) remains a draft. Flatpak validation, portal testing and human submission are outstanding |
+
+In an isolated Linux profile, Help on 0.15.5 downloaded the public 0.15.6
+binary, installed it and reopened the same note. The installed bytes matched
+GitHub. The downloaded app copied a complete 5,320,897-byte JSON file offline.
+On TXT and JSON, a Viewer click at line 27, column 20 placed the next typed
+character there in Editor. Multiline copy, Save, Undo, Redo and Select All
+after reopening preserved CRLF bytes.
+
+In WebKitGTK at 1180 × 680, the numbered viewport grew from 506 to 574 px.
+Markdown Editor, Split, Preview and Source now all start at y=78. The
+document area, mode buttons and status bar held their positions across
+1,731 sampled frames at 720 and 1180 px in ten text formats. Separate
+Markdown, TXT and JSON checks covered six widths and 80–150% interface
+scale. The Windows and macOS GUIs were not exercised in this run.
+[Timings and package sizes](../BUNDLE_BUDGET.md#quillpane-0156-2026-12-30).
+
+Windows Setup SHA-256: `73ad02477ffc933089b38ff47cf071bf39a287e93ff175c852ebac42a3d5bd7f`.
+MSIX SHA-256: `16f0547b9954f89f635bfcda8a26037e2827b36c31e6b73c0e9a2af3e0947dee`.
+Snap SHA-256: `f470027cc5eaa1eb9a1ae721cbe1facfd9fd8236fb84e4c3b2f1ae9a0eea6f79`.
+
+## Previous release: 0.15.5
 
 Source: [`d7e504c`](https://github.com/shreyam1008/markpad/commit/d7e504ce742214dad45979a915c7ed53c783ff6e).
 [Main CI](https://github.com/shreyam1008/markpad/actions/runs/49715888286)
