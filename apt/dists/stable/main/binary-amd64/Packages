@@ -1,13 +1,13 @@
 Package: markpad
-Version: 0.15.6
+Version: 0.15.7
 Architecture: amd64
 Maintainer: Shreyam Adhikari
 Depends: libgtk-3-0, libwebkit2gtk-4.1-0
-Filename: pool/main/d/markpad/markpad_0.15.6_amd64.deb
-Size: 5828000
-MD5sum: 1af07e3e48d344f152c37456aff7d21e
-SHA1: b96f908c3ba6ea20bda22916569c8a3ad8a9c169
-SHA256: dc6b67f76073de8db843bdf633bdaac08c49cf25d1fabbbc3f6ab955ad7a6f74
+Filename: pool/main/d/markpad/markpad_0.15.7_amd64.deb
+Size: 5399428
+MD5sum: dfdcb8346323c854fbee9dd524133ad8
+SHA1: 45a02fe7f367707d9270114d0a1a0ca871f1cb47
+SHA256: d74b5c2201071140afce572ac8a9c6e259293fabfbc7e92a64b075e26a3c3eed
 Section: utils
 Priority: optional
 Description: Small native Markdown notepad with split view and session restore

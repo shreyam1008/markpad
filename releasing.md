@@ -1,7 +1,18 @@
 # One-push releases
 
-Update the current version metadata, run the normal checks and
-`python packaging/check-release-version.py`, then commit and create an annotated
+Update the current version metadata. Regenerate both checked-in Windows
+resources from the existing icon so local builds carry the release version:
+
+```sh
+version=$(sed -n 's/^const Version = "\(.*\)"/\1/p' main.go)
+go run github.com/tc-hib/go-winres@v0.3.3 simply \
+  --arch amd64,arm64 --out rsrc --manifest gui --icon packaging/windows/markpad.ico \
+  --product-name Quillpane --file-description 'Quillpane Markdown notepad' \
+  --original-filename markpad.exe --product-version "$version" --file-version "$version"
+```
+
+Run the normal checks and `python3 packaging/check-release-version.py`,
+then commit and create an annotated
 `vX.Y.Z` tag. Push `main` and that one tag with
 `git push --atomic origin main vX.Y.Z`.
 
