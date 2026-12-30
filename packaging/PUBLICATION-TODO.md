@@ -2,7 +2,53 @@
 
 Updated: 2026-12-30. Existing logo and compatibility identifiers stay unchanged.
 
-## Current release: 0.15.6
+## Current release: 0.15.7
+
+Source: [`b4fd92e`](https://github.com/shreyam1008/markpad/commit/b4fd92ec05115037dc5c33dc75bbe8f0b4db38df).
+[Main CI](https://github.com/shreyam1008/markpad/actions/runs/52706659154)
+and the [release workflow](https://github.com/shreyam1008/markpad/actions/runs/52706658555)
+passed. All ten downloads returned HTTP 200 and matched both the published
+SHA-256 digests and the workflow artifacts byte for byte. The
+[release notes](https://github.com/shreyam1008/markpad/releases/tag/v0.15.7)
+compare sizes and timings across 0.15.4–0.15.7, including memory increases
+and slower log opening. [Methods and measurements](../BUNDLE_BUDGET.md#quillpane-0157-2026-12-30).
+
+| Channel | State on 30 December 2026 |
+|---|---|
+| GitHub | [**0.15.7 published**](https://github.com/shreyam1008/markpad/releases/tag/v0.15.7) as the latest stable release |
+| Website / signed APT | [**0.15.7 live**](https://quillpane.shreyam1008.com.np/#downloads). The homepage and Windows guide point to the release. Both package indexes match the signed `InRelease`, and the `.deb` matches GitHub. The [public HTTPS installation and removal](https://github.com/shreyam1008/markpad/actions/runs/52706658555/job/163124371374) passed on retry |
+| Scoop | [**0.15.7 live**](https://github.com/shreyam1008/scoop-bucket/pull/23), merge `68c6a9c`. The public manifest matches the Setup URL and SHA-256. Windows install, version, uninstall and autoupdate checks passed [before](https://github.com/shreyam1008/scoop-bucket/actions/runs/52708370997) and [after merge](https://github.com/shreyam1008/scoop-bucket/actions/runs/52708620648) |
+| WinGet | [**0.15.7 submitted**](https://github.com/microsoft/winget-pkgs/pull/521734) for `ShreyamAdhikari.Markpad`. All three manifests match the files validated against schema 1.28. The installer URL and SHA-256 match Windows Setup. Upstream validation and merge are pending |
+| Microsoft Store | **0.15.7.0 submitted** for x64. Submission 6 is in certification with automatic publication after approval. The [public listing](https://apps.microsoft.com/detail/9MZDJLQ6V8L3) still reported 0.15.6.0 in India, Nepal and the US at the last check |
+| Snap Store | **0.13.4 candidate, revision 1**, stable empty. The 0.15.7 Snap and checksum are on GitHub. Once the publisher configures `SNAPCRAFT_STORE_CREDENTIALS`, run [Publish verified Snap artifact](https://github.com/shreyam1008/markpad/actions/workflows/snap-publish.yml) for `v0.15.7` and test the candidate before promotion |
+| Flathub | **Unpublished**. The [portal PR](https://github.com/shreyam1008/markpad/pull/12) remains a draft. Flatpak validation, portal testing and human submission remain outstanding |
+
+The first public APT check saw the new signed index while the package URL
+still returned 404. Retrying the deployment verified the install. The
+workflow now retries the authenticated download before running installation
+once. The initial failure skipped the two page notifications. After
+confirming both deployed pages and the ownership key, IndexNow returned
+HTTP 200 for the homepage and Windows guide.
+
+Help on 0.15.6 installed the public 0.15.7 binary in an isolated Linux
+profile and reopened the original note. The install script also upgraded
+0.15.6 and recognized a second invocation as current. The Linux standalone,
+Debian package and AppImage contain identical executables. The standalone
+and extracted AppImage passed offline line and column navigation, copying,
+reopening and Find without Bun or Node.js on `PATH`. The standalone copied
+all 5,320,897 bytes of a JSON file. TXT and JSON edits at the selected
+position preserved CRLF bytes through Save, Undo, Redo and reopening.
+
+Windows Setup and MSIX contain the standalone x64 executable. The macOS
+arm64 DMG and ZIP match in executable, icon and version metadata. The
+Snap checksum, strict confinement declaration and executable version passed.
+Windows and macOS GUI upgrades and a confined Snap launch remain unverified.
+
+Windows Setup SHA-256: `ed323aaa1ae6cb1d492fe35f104219170ff5069287f15723a4ade80d5e6e3fcd`.
+MSIX SHA-256: `7e646f51dccfe2f543c3f9604dbcbbde4a91fe5ae4563561441d49da90869bf9`.
+Snap SHA-256: `13a910a40e79e989175871f8518e736ddb8de4e07d69399ad0d9f4bb5b59458a`.
+
+## Previous release: 0.15.6
 
 Source: [`4651c33`](https://github.com/shreyam1008/markpad/commit/4651c3314356bb3df81efba721fbb18ba83f9c5d).
 [Main CI](https://github.com/shreyam1008/markpad/actions/runs/52688250641)

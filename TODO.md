@@ -13,7 +13,8 @@
 - [x] Profile typing and recovery at the 8 MiB JSON editing limit. Reduce temporary allocations in bounded file reads and history writes. Keep the existing recovery delay, syntax highlighting and fold controls.
 - [x] Check native heap usage over 12 successive recovery writes in each build. All 96 drafts matched and the live heap reported by Go stayed level after the first write.
 - [x] Check the Debian package, AppImage launcher, both Windows executable versions and the macOS frontend build. Reject stale Windows resources and package names during release checks.
-- [ ] Check the Windows and macOS desktop apps and strict Snap packaging before the next release.
+- [x] Publish [0.15.7](https://github.com/shreyam1008/markpad/releases/tag/v0.15.7) and compare all ten downloads with the release workflow. Verify the signed APT package, the Linux updater and the strict Snap's version and checksum.
+- [ ] Exercise Windows and macOS GUI upgrades and a strictly confined Snap installation. Track store publication in the [distribution checklist](packaging/PUBLICATION-TODO.md#current-release-0157).
 
 The Linux upgrade from 0.15.6 preserved an unsaved draft, Editor mode,
 theme, scale, text size and reduced motion. A saved Source session reopened

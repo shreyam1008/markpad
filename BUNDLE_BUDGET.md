@@ -67,6 +67,31 @@ Mermaid 13 script shrank by 52.7%. Linux and Windows load it only on
 the first diagram. macOS keeps the combined entry; only its frontend
 was built on Linux.
 
+### Release builds
+
+The [tag workflow](https://github.com/shreyam1008/markpad/actions/runs/52706658555)
+built the following files on their respective platforms. Sizes are in
+bytes. The change column compares 0.15.7 with 0.15.6.
+
+| File | 0.15.4 | 0.15.5 | 0.15.6 | 0.15.7 | Change |
+|---|---:|---:|---:|---:|---:|
+| Linux x64 executable | 19,178,600 | 19,207,272 | 19,219,560 | 16,439,496 | −14.5% |
+| Windows x64 executable | 19,603,456 | 19,630,080 | 19,644,416 | 16,869,376 | −14.1% |
+| macOS arm64 executable | 17,932,226 | 17,948,738 | 17,965,250 | 15,277,762 | −15.0% |
+| Debian package | 5,817,756 | 5,826,346 | 5,828,000 | 5,399,428 | −7.4% |
+| AppImage | 7,230,656 | 7,238,848 | 7,238,848 | 6,644,928 | −8.2% |
+| Snap | 82,079,744 | 82,083,840 | 82,087,936 | 81,596,416 | −0.6% |
+| Windows Setup | 7,200,597 | 7,209,007 | 7,210,816 | 6,613,935 | −8.3% |
+| Windows MSIX | 7,305,170 | 7,310,134 | 7,311,606 | 6,680,645 | −8.6% |
+| macOS DMG | 7,504,666 | 7,515,588 | 7,518,410 | 6,825,508 | −9.2% |
+| macOS ZIP | 6,553,085 | 6,562,904 | 6,566,934 | 5,993,297 | −8.7% |
+
+With networking disabled and neither Bun nor Node.js on `PATH`, the
+Linux release build opened a file, jumped to a line and column, copied
+the selection, closed and reopened the file and found a phrase. WebKitGTK
+and JavaScriptCore run the bundled frontend on Linux. Bun's ahead-of-time
+compilation for Bun executables does not apply to the WebView.
+
 ### Large-file reads and history
 
 Compared with the same Go 1.27.5 build before these two changes, reserving

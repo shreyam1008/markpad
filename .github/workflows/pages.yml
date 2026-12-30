@@ -139,21 +139,21 @@ jobs:
           sudo install -m 644 key.asc /usr/share/keyrings/quillpane.asc
           sudo rm /etc/apt/sources.list.d/quillpane-test.list
           echo 'deb [signed-by=/usr/share/keyrings/quillpane.asc] https://quillpane.shreyam1008.com.np/apt stable main' | sudo tee /etc/apt/sources.list.d/quillpane.list
-          # The signed metadata and compressed index can reach CDN caches at
-          # different times. Wait for APT to authenticate the actual indexes
-          # it will use and see the expected version.
+          # The signed index can reach the CDN before the .deb. Retry only
+          # retrieval and verification; run the actual installation once.
           for attempt in $(seq 1 12); do
             if sudo apt-get -o APT::Update::Error-Mode=any update &&
-              LC_ALL=C apt-cache policy markpad | grep -Fxq "  Candidate: $stable_version"; then
+              LC_ALL=C apt-cache policy markpad | grep -Fxq "  Candidate: $stable_version" &&
+              sudo apt-get --download-only install -y "markpad=$stable_version"; then
               break
             fi
             if [[ "$attempt" = 12 ]]; then
-              echo "Public signed APT repository did not reach $stable_version" >&2
+              echo "Could not download markpad $stable_version from the public signed APT repository" >&2
               exit 1
             fi
             sleep 10
           done
-          sudo apt-get install -y "markpad=$stable_version"
+          sudo apt-get --no-download install -y "markpad=$stable_version"
           dpkg-query -W markpad
           sudo apt-get remove -y markpad
       - name: Notify search engines of deployed page changes
