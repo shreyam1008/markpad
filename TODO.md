@@ -1,5 +1,14 @@
 # TODO
 
+## 0.15.8 — File actions and settings
+
+- [x] Align file actions at the pointer across 80–150% scale. Support the active tab, sidebar lists, keyboard navigation and small windows.
+- [x] Keep the menu open through recovery writes. Verify unsaved changes, cancellation and background file actions with two edited documents.
+- [x] Separate favorite and recent entry removal from file deletion. Preserve both lists when writing the session fails.
+- [x] Add preference search, a live writing sample, per-category reset, optional sidebar lists and a copyable storage path.
+- [x] Make Help searchable offline and connect it to the full shortcut list. Keep update checks manual and block installation after a failed draft write.
+- [ ] Verify the published packages and update the [distribution checklist](packaging/PUBLICATION-TODO.md).
+
 ## 0.15.7 — Finding your place
 
 - [x] Refresh the desktop runtime, Go, Bun, frontend packages and build workflows. Keep diagrams offline and show the original text if rendering fails.
@@ -14,7 +23,7 @@
 - [x] Check native heap usage over 12 successive recovery writes in each build. All 96 drafts matched and the live heap reported by Go stayed level after the first write.
 - [x] Check the Debian package, AppImage launcher, both Windows executable versions and the macOS frontend build. Reject stale Windows resources and package names during release checks.
 - [x] Publish [0.15.7](https://github.com/shreyam1008/markpad/releases/tag/v0.15.7) and compare all ten downloads with the release workflow. Verify the signed APT package, the Linux updater and the strict Snap's version and checksum.
-- [ ] Exercise Windows and macOS GUI upgrades and a strictly confined Snap installation. Track store publication in the [distribution checklist](packaging/PUBLICATION-TODO.md#current-release-0157).
+- [ ] Exercise Windows and macOS GUI upgrades and a strictly confined Snap installation. Track store publication in the [distribution checklist](packaging/PUBLICATION-TODO.md).
 
 The Linux upgrade from 0.15.6 preserved an unsaved draft, Editor mode,
 theme, scale, text size and reduced motion. A saved Source session reopened

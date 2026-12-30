@@ -90,6 +90,8 @@ export const client = {
   restore: (id: string, timestamp: string): Promise<SessionState> =>
     api().RestoreVersion(id, timestamp).then(sessionState),
   toggleStar: (id: string): Promise<SessionState> => api().ToggleStar(id).then(sessionState),
+  removeFavorite: (id: string): Promise<SessionState> =>
+    api().RemoveFavorite(id).then(sessionState),
   openPath: (path: string): Promise<SessionState> =>
     api().OpenPathFromBookmark(path).then(sessionState),
   close: (id: string): Promise<SessionState> => api().CloseNote(id).then(sessionState),

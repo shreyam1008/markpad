@@ -1066,17 +1066,47 @@ func (a *App) RestoreVersion(id string, timestamp string) (SessionState, error) 
 	return a.sessionStateLocked(), nil
 }
 
-func (a *App) ToggleStar(id string) SessionState {
+func (a *App) ToggleStar(id string) (SessionState, error) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
+	if a.sess == nil {
+		return a.sessionStateLocked(), nil
+	}
 	doc := a.sess.Find(id)
 	if doc == nil || doc.Path == "" {
-		return a.sessionStateLocked()
+		return a.sessionStateLocked(), nil
 	}
-	// Saved bookmarks use the file name as their title.
-	a.sess.ToggleBookmark(doc.Path, "")
-	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
-	return a.sessionStateLocked()
+	next := *a.sess
+	next.Bookmarks = append([]*session.Bookmark(nil), next.Bookmarks...)
+	next.ToggleBookmark(doc.Path, "")
+	return a.saveFileListsLocked(&next)
+}
+
+// Favorites have their own IDs and can outlive the open document or the file.
+func (a *App) RemoveFavorite(id string) (SessionState, error) {
+	a.contentMu.Lock()
+	defer a.contentMu.Unlock()
+	if a.sess == nil || id == "" {
+		return a.sessionStateLocked(), nil
+	}
+	next := *a.sess
+	next.Bookmarks = append([]*session.Bookmark(nil), next.Bookmarks...)
+	next.RemoveBookmark(id)
+	if len(next.Bookmarks) == len(a.sess.Bookmarks) {
+		return a.sessionStateLocked(), nil
+	}
+	return a.saveFileListsLocked(&next)
+}
+
+// Publish list changes only once the session write has succeeded. The caller
+// copies the slice it edits because removal compacts entries in place.
+func (a *App) saveFileListsLocked(next *session.Session) (SessionState, error) {
+	if err := a.store.Save(next); err != nil {
+		return a.sessionStateLocked(), err
+	}
+	a.sess.Bookmarks = next.Bookmarks
+	a.sess.RecentFiles = next.RecentFiles
+	return a.sessionStateLocked(), nil
 }
 
 func (a *App) OpenPathFromBookmark(path string) (SessionState, error) {
@@ -1104,18 +1134,23 @@ func (a *App) CloseNote(id string) SessionState {
 	return a.sessionStateLocked()
 }
 
-func (a *App) RemoveRecent(path string) SessionState {
+func (a *App) RemoveRecent(path string) (SessionState, error) {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
-	filtered := a.sess.RecentFiles[:0]
+	if a.sess == nil || path == "" {
+		return a.sessionStateLocked(), nil
+	}
+	next := *a.sess
+	next.RecentFiles = make([]*session.RecentFile, 0, len(a.sess.RecentFiles))
 	for _, recent := range a.sess.RecentFiles {
 		if filepath.Clean(recent.Path) != filepath.Clean(path) {
-			filtered = append(filtered, recent)
+			next.RecentFiles = append(next.RecentFiles, recent)
 		}
 	}
-	a.sess.RecentFiles = filtered
-	a.recordBackgroundError("session persistence", a.store.Save(a.sess))
-	return a.sessionStateLocked()
+	if len(next.RecentFiles) == len(a.sess.RecentFiles) {
+		return a.sessionStateLocked(), nil
+	}
+	return a.saveFileListsLocked(&next)
 }
 
 func (a *App) DeleteNote(id string) SessionState {
@@ -1226,7 +1261,7 @@ func (a *App) refreshWindowTitle() {
 	setDesktopTitle(a.window, title)
 }
 
-// GetFileInfo returns metadata about the active file for the info modal
+// FileInfoResult describes the requested document, which may be a background tab.
 type FileInfoResult struct {
 	Name     string `json:"name"`
 	Path     string `json:"path"`
@@ -1242,8 +1277,19 @@ func (a *App) GetFileInfo(id string) FileInfoResult {
 	a.contentMu.Lock()
 	defer a.contentMu.Unlock()
 	doc := a.sess.Find(id)
-	if doc == nil || doc.Path == "" {
-		return FileInfoResult{Name: "Untitled", Kind: "markdown", Label: "Markdown"}
+	if doc == nil {
+		return FileInfoResult{}
+	}
+	if doc.Path == "" {
+		kind := draftKind(doc.Format)
+		label := strings.ToUpper(draftExtension(doc.Format))
+		if kind == "markdown" {
+			label = "Markdown"
+		}
+		if doc.TaskBoard {
+			label = "Task board"
+		}
+		return FileInfoResult{Name: "Untitled draft", Kind: kind, Label: label}
 	}
 	kind := fileKind(doc.Path)
 	labels := map[string]string{

@@ -39,6 +39,77 @@ func TestSessionSnapshotTracksFilesAndBookmarkAliases(t *testing.T) {
 	}
 }
 
+func TestRemoveFavoriteLeavesFilesAndDraftsAlone(t *testing.T) {
+	dir := t.TempDir()
+	store, err := session.NewStoreAt(filepath.Join(dir, "profile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "favorite.txt")
+	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc := session.NewDocument("", "keep this draft")
+	sess := &session.Session{ActiveID: doc.ID, Documents: []*session.Document{doc}}
+	sess.AddRecent(path)
+	bookmark := sess.BookmarkFile(path, "")
+	missing := sess.BookmarkFile(filepath.Join(dir, "moved.md"), "")
+	app := &App{store: store, sess: sess}
+	for _, id := range []string{missing.ID, missing.ID, bookmark.ID} {
+		state, err := app.RemoveFavorite(id)
+		if err != nil || state.ActiveID != doc.ID || len(state.Notes) != 1 || len(state.Recents) != 1 {
+			t.Fatalf("remove favorite: %+v, %v", state, err)
+		}
+		if id == missing.ID && (len(state.Favorites) != 1 || state.Favorites[0].ID != bookmark.ID) {
+			t.Fatal("removing a missing file changed another favorite")
+		}
+	}
+	reloaded, err := store.Load()
+	if err != nil || len(reloaded.Bookmarks) != 0 {
+		t.Fatalf("favorites after restart: %+v, %v", reloaded, err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+		t.Fatalf("favorite file changed: %q, %v", data, err)
+	}
+}
+
+func TestFileListsSurviveSessionWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	store, err := session.NewStoreAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A directory at the final path prevents atomic replacement, even as root.
+	if err := os.Mkdir(filepath.Join(dir, "session.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "sample.txt")
+	doc := session.NewDocument(path, "saved")
+	draft := session.NewDocument("", "unsaved")
+	draft.Format = "json"
+	sess := &session.Session{ActiveID: draft.ID, Documents: []*session.Document{doc, draft}}
+	sess.BookmarkFile(filepath.Join(dir, "another.md"), "")
+	bookmark := sess.BookmarkFile(path, "")
+	sess.AddRecent(path)
+	app := &App{store: store, sess: sess}
+	if info := app.GetFileInfo(draft.ID); info.Label != "JSON" || info.Path != "" {
+		t.Fatalf("incorrect draft information: %+v", info)
+	}
+	if info := app.GetFileInfo(doc.ID); info.Path != path {
+		t.Fatalf("incorrect background file: %+v", info)
+	}
+	for _, op := range []struct {
+		fn  func(string) (SessionState, error)
+		key string
+	}{{app.RemoveFavorite, bookmark.ID}, {app.ToggleStar, doc.ID}, {app.RemoveRecent, path}} {
+		state, err := op.fn(op.key)
+		if err == nil || len(state.Favorites) != 2 || state.Favorites[0].ID != bookmark.ID ||
+			!state.Notes[0].Star || len(state.Recents) != 1 || state.ActiveID != draft.ID {
+			t.Fatalf("failed write changed file lists: %+v, %v", state, err)
+		}
+	}
+}
+
 func TestSessionSnapshotDuringDraftEdits(t *testing.T) {
 	store, err := session.NewStoreAt(t.TempDir())
 	if err != nil {

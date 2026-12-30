@@ -10,7 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { PRODUCT_NAME, SOURCE_URL, VERSION } from "./brand";
+import { PRODUCT_NAME, SOURCE_URL, VERSION, VERSION_NAME } from "./brand";
 import { AppTitlebar } from "./components/AppTitlebar";
 import { useCopyText } from "./components/ClipboardFeedback";
 import { CloseDialog } from "./components/CloseDialog";
@@ -21,6 +21,12 @@ import {
   type DocumentPosition,
   type DocumentWorkspaceHandle,
 } from "./components/DocumentWorkspace";
+import {
+  FileMenu,
+  fileMenuTrigger,
+  keepFileMenu,
+  type FileMenuRequest,
+} from "./components/FileMenu";
 import { HelpContent } from "./components/HelpContent";
 import { HistoryPanel } from "./components/HistoryPanel";
 import {
@@ -28,9 +34,7 @@ import {
   Code2,
   Columns2,
   Kanban,
-  Copy,
   Eye,
-  FolderOpen,
   ImageIcon,
   Info,
   Italic,
@@ -40,16 +44,13 @@ import {
   ListTodo,
   LockKeyhole,
   Minus,
-  Pencil,
   Quote,
   Redo2,
   RotateCcw,
   Save,
   SquarePen,
-  Star,
   Strikethrough,
   Table2,
-  Trash2,
   Undo2,
   X,
 } from "./components/icons";
@@ -74,7 +75,6 @@ import {
 } from "./preferences";
 import { createHotkeyDefinitions, shortcutLabel } from "./shortcuts";
 import { useDialogFocus } from "./ui/dialog-focus";
-import { clampFloatingPosition } from "./ui/floating";
 import { client } from "./workspace/client";
 import {
   availableViews,
@@ -104,13 +104,6 @@ type Modal =
   | { kind: "about" }
   | { kind: "changelog" };
 
-interface ContextMenuState {
-  note: NoteInfo;
-  x: number;
-  y: number;
-  placed: boolean;
-}
-
 function ModalLayer({
   modal,
   onClose,
@@ -119,6 +112,7 @@ function ModalLayer({
   onAbout,
   onChangelog,
   onTour,
+  onShortcuts,
   onBeforeInstall,
 }: {
   modal?: Modal;
@@ -128,6 +122,7 @@ function ModalLayer({
   onAbout(): void;
   onChangelog(): void;
   onTour(): void;
+  onShortcuts(): void;
   onBeforeInstall?(): Promise<void>;
 }) {
   const [name, setName] = useState(modal?.kind === "rename" ? modal.note.title : "");
@@ -172,8 +167,12 @@ function ModalLayer({
     const rows = [
       ["Name", modal.info.name],
       ["Type", modal.info.label],
-      ["Size", formatBytes(modal.info.size)],
-      ["Modified", modal.info.modified || "Unknown"],
+      ...(modal.info.path
+        ? [
+            ["Size", formatBytes(modal.info.size)],
+            ["Modified", modal.info.modified || "Unknown"],
+          ]
+        : []),
       ["Path", modal.info.path || "Not saved"],
       ["Storage", modal.storage],
     ];
@@ -205,6 +204,7 @@ function ModalLayer({
         onAbout={onAbout}
         onChangelog={onChangelog}
         onTour={onTour}
+        onShortcuts={onShortcuts}
         onBeforeInstall={onBeforeInstall}
       />
     );
@@ -212,6 +212,16 @@ function ModalLayer({
     title = "Changelog";
     body = (
       <div className="space-y-3">
+        <section>
+          <h3 className="font-bold">
+            {VERSION} · {VERSION_NAME}
+          </h3>
+          <p>
+            Right-click a file or press Shift+F10 for actions that fit the selected item. Search
+            Settings, preview your writing preferences and choose which sidebar lists to show. Press
+            F1 to search offline help, see all shortcuts or start the guided tour.
+          </p>
+        </section>
         <section>
           <h3 className="font-bold">0.15.7 · Finding your place</h3>
           <p>
@@ -518,8 +528,8 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [storagePath, setStoragePath] = useState("Available in the desktop app");
+  const [settingsOpen, setSettingsOpen] = useState<false | "appearance" | "keyboard">(false);
+  const [storagePath, setStoragePath] = useState("");
   // A second Find from the document should pick up a new selection, even
   // when the bar is already open. Zero means the bar is closed.
   const [findRequest, setFindRequest] = useState(0);
@@ -527,7 +537,8 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteScope, setPaletteScope] = useState<PaletteScope>("all");
   const [modal, setModal] = useState<Modal>();
-  const [contextMenu, setContextMenu] = useState<ContextMenuState>();
+  const [contextMenu, setContextMenu] = useState<FileMenuRequest>();
+  const dismissFileMenu = useCallback(() => setContextMenu(undefined), []);
   const [closeCandidate, setCloseCandidate] = useState<NoteInfo>();
   const [quitDirtyCount, setQuitDirtyCount] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>();
@@ -536,7 +547,6 @@ function App() {
   const [preferences, setPreferences] = useState<Preferences>(initialPreferences);
   const prefersDark = useSyncExternalStore(subscribeSystemTheme, systemPrefersDark, () => false);
   const workspace = useRef<DocumentWorkspaceHandle>(null);
-  const contextMenuElement = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     applyPreferencesToDocument(preferences, prefersDark);
@@ -573,6 +583,7 @@ function App() {
   const setStatus = useCallback((status: string) => dispatch({ type: "status", status }), []);
   const copyText = useCopyText(setStatus);
   const showModal = useCallback((next: Modal) => {
+    setContextMenu(undefined);
     setSettingsOpen(false);
     setModal(next);
   }, []);
@@ -597,10 +608,19 @@ function App() {
     setUndoAvailable(undo);
     setRedoAvailable(redo);
   }, []);
-  const acceptSession = useCallback((session: SessionState) => {
+  // List changes may finish before a pending recovery write. The editor
+  // remains authoritative for its dirty flag during those changes.
+  const updateFileLists = useCallback((session: SessionState) => {
+    setContextMenu((menu) => keepFileMenu(menu, session));
     dispatch({ type: "session", session });
-    setActiveDirty(session.notes.find((note) => note.id === session.activeId)?.dirty ?? false);
   }, []);
+  const acceptSession = useCallback(
+    (session: SessionState) => {
+      updateFileLists(session);
+      setActiveDirty(session.notes.find((note) => note.id === session.activeId)?.dirty ?? false);
+    },
+    [updateFileLists],
+  );
 
   const loadDocument = useCallback(
     async (
@@ -610,6 +630,7 @@ function App() {
     ) => {
       const note = session.notes.find((note) => note.id === session.activeId);
       const content = note?.previewOnly ? "" : await client.content(session.activeId);
+      setContextMenu(undefined);
       dispatch({ type: "document", session, content, location: locate?.(content) });
       setActiveDirty(note?.dirty ?? false);
       closeFind();
@@ -824,19 +845,22 @@ function App() {
     [cancelQuit, setStatus],
   );
 
-  const showPreferences = useCallback(async () => {
-    closeFind();
-    setPaletteOpen(false);
-    setHistoryOpen(false);
-    setModal(undefined);
-    setSettingsOpen((open) => !open);
-    if (storagePath !== "Available in the desktop app") return;
-    try {
-      setStoragePath(await client.storagePath());
-    } catch {
-      // The browser preview intentionally runs without the Wails desktop API.
-    }
-  }, [closeFind, storagePath]);
+  const showPreferences = useCallback(
+    async (category?: "keyboard") => {
+      closeFind();
+      setPaletteOpen(false);
+      setHistoryOpen(false);
+      setModal(undefined);
+      setSettingsOpen((open) => category ?? (open ? false : "appearance"));
+      if (storagePath) return;
+      try {
+        setStoragePath(await client.storagePath());
+      } catch {
+        // The browser preview intentionally runs without the Wails desktop API.
+      }
+    },
+    [closeFind, storagePath],
+  );
 
   const chooseView = useCallback(
     (mode: ViewMode) => {
@@ -949,10 +973,14 @@ function App() {
   const showInfo = useCallback(
     async (note = active) => {
       if (!note) return;
-      const [info, storage] = await Promise.all([client.fileInfo(note.id), client.storagePath()]);
-      showModal({ kind: "info", info, storage });
+      try {
+        const [info, storage] = await Promise.all([client.fileInfo(note.id), client.storagePath()]);
+        showModal({ kind: "info", info, storage });
+      } catch (error) {
+        setStatus(`Could not read file information: ${String(error)}`);
+      }
     },
-    [active, showModal],
+    [active, showModal, setStatus],
   );
 
   const adjustUiZoom = useCallback(
@@ -1343,6 +1371,11 @@ function App() {
   const actions: AppActions = {
     palette: () => showPalette("all"),
     dismiss: () => {
+      if (contextMenu) {
+        dismissFileMenu();
+        contextMenu.opener.focus({ preventScroll: true });
+        return;
+      }
       setPaletteOpen(false);
       setSettingsOpen(false);
       setHistoryOpen(false);
@@ -1406,7 +1439,7 @@ function App() {
   const runShortcut = useShortcutRunner(
     !state.ready || tourOpen
       ? {}
-      : quitDirtyCount || closeCandidate || deleteTarget
+      : quitDirtyCount || closeCandidate || deleteTarget || contextMenu
         ? { dismiss: actions.dismiss }
         : modal || paletteOpen
           ? { dismiss: actions.dismiss, undo: actions.undo, redo: actions.redo }
@@ -1477,37 +1510,22 @@ function App() {
     };
   }, [loadDocument, runShortcut, showQuitDialog]);
 
-  useEffect(() => {
-    const close = () => setContextMenu(undefined);
-    window.addEventListener("mousedown", close);
-    window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
-    };
-  }, []);
+  function toggleStar(id: string) {
+    void client
+      .toggleStar(id)
+      .then(updateFileLists)
+      .catch((error) => setStatus(`Could not update favorites: ${String(error)}`));
+  }
 
-  useLayoutEffect(() => {
-    if (!contextMenu || contextMenu.placed || !contextMenuElement.current) return;
-    const bounds = contextMenuElement.current.getBoundingClientRect();
-    const next = clampFloatingPosition(
-      { x: contextMenu.x, y: contextMenu.y },
-      { width: bounds.width, height: bounds.height },
-      { width: window.innerWidth, height: window.innerHeight },
-    );
-    setContextMenu((current) =>
-      current
-        ? {
-            ...current,
-            x: next.x,
-            y: next.y,
-            placed: true,
-          }
-        : current,
-    );
-  }, [contextMenu]);
+  function removeRecent(path: string) {
+    void client
+      .removeRecent(path)
+      .then((session) => {
+        dispatch({ type: "forget-closed", path });
+        updateFileLists(session);
+      })
+      .catch((error) => setStatus(`Could not remove recent file: ${String(error)}`));
+  }
 
   if (startupError) {
     return (
@@ -1550,19 +1568,21 @@ function App() {
     >
       <AppTitlebar
         activeSurface={
-          paletteOpen
-            ? paletteScope === "files"
-              ? "files"
-              : paletteScope === "actions"
-                ? "more"
-                : undefined
-            : findRequest
-              ? "search"
-              : historyOpen
-                ? "history"
-                : settingsOpen
-                  ? "settings"
+          modal?.kind === "help"
+            ? "help"
+            : paletteOpen
+              ? paletteScope === "files"
+                ? "files"
+                : paletteScope === "actions"
+                  ? "more"
                   : undefined
+              : findRequest
+                ? "search"
+                : historyOpen
+                  ? "history"
+                  : settingsOpen
+                    ? "settings"
+                    : undefined
         }
         onFiles={() => showPalette("files")}
         onSearch={showFind}
@@ -1580,20 +1600,19 @@ function App() {
         <Sidebar
           session={displaySession}
           collapsed={sidebarCollapsed}
+          showFavorites={preferences.showFavorites}
+          showRecent={preferences.showRecent}
           outline={active?.previewOnly ? [] : outline}
           onCollapse={() => setSidebarCollapsed((value) => !value)}
           onOpen={() => void open()}
           onNew={(format) => void create(format)}
           onActivate={(id) => void activate(id)}
           onOpenPath={(path) => void openPath(path)}
-          onToggleStar={(id) => void client.toggleStar(id).then(acceptSession)}
+          onToggleStar={toggleStar}
           onClose={requestClose}
-          onRemoveRecent={(path) => {
-            dispatch({ type: "forget-closed", path });
-            void client.removeRecent(path).then(acceptSession);
-          }}
+          onRemoveRecent={removeRecent}
           onReorder={(ids) => void client.reorder(ids).then(acceptSession)}
-          onContext={(note, x, y) => setContextMenu({ note, x, y, placed: false })}
+          onContext={setContextMenu}
           onOutline={(line) => workspace.current?.goToLine(line)}
         />
         <main
@@ -1604,7 +1623,10 @@ function App() {
             className="document-rail items-center border-b border-border-soft"
             data-preview={!!active?.previewOnly}
           >
-            <div className="document-tab flex items-center gap-2 min-w-0">
+            <div
+              className="document-tab flex items-center gap-2 min-w-0"
+              {...(active && fileMenuTrigger({ source: "open", note: active }, setContextMenu))}
+            >
               <span className="document-title font-semibold text-sm truncate max-w-[220px]">
                 {active?.path || active?.taskBoard ? active.title : "Untitled"}
               </span>
@@ -1830,6 +1852,7 @@ function App() {
             )}
             {settingsOpen ? (
               <SettingsPanel
+                initialCategory={settingsOpen}
                 preferences={preferences}
                 storagePath={storagePath}
                 onChange={updatePreferences}
@@ -1871,6 +1894,7 @@ function App() {
         onClose={() => setModal(undefined)}
         onRename={(note, name) => void rename(note, name)}
         onOpenFolder={openFolder}
+        onShortcuts={() => void showPreferences("keyboard")}
         onAbout={() => showModal({ kind: "about" })}
         onTour={startTour}
         onChangelog={() => showModal({ kind: "changelog" })}
@@ -1878,96 +1902,29 @@ function App() {
       />
 
       {contextMenu && (
-        <div
-          ref={contextMenuElement}
-          role="menu"
-          tabIndex={-1}
-          className="context-menu fixed z-50 bg-surface border border-border rounded-xl shadow-lg py-1 min-w-[180px] text-[13px]"
-          style={{
-            left: contextMenu.x,
-            top: contextMenu.y,
-            visibility: contextMenu.placed ? "visible" : "hidden",
+        <FileMenu
+          request={contextMenu}
+          scale={preferences.uiScale}
+          activeId={state.session.activeId}
+          onDismiss={dismissFileMenu}
+          onActivate={activate}
+          onOpenPath={openPath}
+          onToggleStar={toggleStar}
+          onRemoveFavorite={(id) => {
+            void client
+              .removeFavorite(id)
+              .then(updateFileLists)
+              .catch((error) => setStatus(`Could not remove favorite: ${String(error)}`));
           }}
-          onMouseDown={(event) => event.stopPropagation()}
-        >
-          {contextMenu.note.path && (
-            <button
-              className="ctx-item flex items-center gap-2"
-              onClick={() => {
-                void client.toggleStar(contextMenu.note.id).then(acceptSession);
-                setContextMenu(undefined);
-              }}
-            >
-              <Star className="h-3.5 w-3.5 text-accent" />
-              {contextMenu.note.star ? "Unstar" : "Star"}
-            </button>
-          )}
-          <button
-            className="ctx-item flex items-center gap-2"
-            onClick={() => {
-              void showInfo(contextMenu.note);
-              setContextMenu(undefined);
-            }}
-          >
-            <Info className="h-3.5 w-3.5" />
-            File Info
-          </button>
-          {contextMenu.note.path && (
-            <>
-              <button
-                className="ctx-item flex items-center gap-2"
-                onClick={() => {
-                  void openFolder(contextMenu.note.path);
-                  setContextMenu(undefined);
-                }}
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                Open Folder
-              </button>
-              <button
-                className="ctx-item flex items-center gap-2"
-                onClick={() => {
-                  void copyText(contextMenu.note.path, "Copied file path");
-                  setContextMenu(undefined);
-                }}
-              >
-                <Copy className="h-3.5 w-3.5" />
-                Copy Path
-              </button>
-              <button
-                className="ctx-item flex items-center gap-2"
-                onClick={() => {
-                  showModal({ kind: "rename", note: contextMenu.note });
-                  setContextMenu(undefined);
-                }}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Rename
-              </button>
-            </>
-          )}
-          <div className="mx-2 my-0.5 border-t border-border-soft" />
-          <button
-            className="ctx-item flex items-center gap-2"
-            onClick={() => {
-              requestClose(contextMenu.note);
-              setContextMenu(undefined);
-            }}
-          >
-            <X className="h-3.5 w-3.5" />
-            Close
-          </button>
-          <button
-            className="ctx-item text-danger flex items-center gap-2"
-            onClick={() => {
-              requestDeleteNote(contextMenu.note);
-              setContextMenu(undefined);
-            }}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Delete{contextMenu.note.path ? " File" : " Draft"}
-          </button>
-        </div>
+          onRemoveRecent={removeRecent}
+          onInfo={showInfo}
+          onFolder={openFolder}
+          onCopy={copyText}
+          onSaveAs={readOnly ? undefined : () => void workspace.current?.saveAs()}
+          onRename={(note) => showModal({ kind: "rename", note })}
+          onClose={requestClose}
+          onDelete={requestDeleteNote}
+        />
       )}
 
       <DeleteDialog

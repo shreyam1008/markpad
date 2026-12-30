@@ -93,18 +93,24 @@ describe("design contract", () => {
   });
 
   test("centers dialogs and keeps pointer menus inside the viewport", async () => {
-    const [styles, app, floating] = await Promise.all([
+    const [styles, app, menu, floating] = await Promise.all([
       source("../src/styles.css"),
       source("../src/App.tsx"),
+      source("../src/components/FileMenu.tsx"),
       source("../src/ui/floating.ts"),
     ]);
     const workbench = styles.slice(styles.indexOf("/* Markpad Workbench"));
     expect(workbench).toContain("place-items: center");
     expect(workbench).toContain("position: relative");
     expect(workbench).toContain("max-height: calc(100dvh - 16px)");
-    expect(app).toContain("useLayoutEffect");
-    expect(app).toContain("clampFloatingPosition");
-    expect(app).toContain('visibility: contextMenu.placed ? "visible" : "hidden"');
+    expect(app).toContain("<FileMenu");
+    expect(menu).toContain("useLayoutEffect");
+    expect(menu).toContain("clampFloatingPosition");
+    expect(menu).toContain('visibility: position ? "visible" : "hidden"');
+    expect(menu).toContain("createPortal(");
+    expect(workbench).toMatch(/\.ctx-item \{[^}]*display: grid;[^}]*align-items: center;/);
+    expect(styles).not.toMatch(/\.ctx-item \{[^}]*display: block/);
+    expect(workbench).toMatch(/\.context-menu \* \{[^}]*transition-property: none;/);
     expect(floating).toContain("DEFAULT_VIEWPORT_GUTTER = 8");
   });
 

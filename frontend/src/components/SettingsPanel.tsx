@@ -1,5 +1,5 @@
 import { getHotkeyManager } from "@tanstack/react-hotkeys";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { PRODUCT_NAME } from "../brand";
 import {
@@ -13,11 +13,12 @@ import {
   type ThemePalette,
 } from "../preferences";
 import { shortcutDisplay, shortcutLabel, type ShortcutGroup } from "../shortcuts";
-import { HelpContent } from "./HelpContent";
+import { HelpContent, StorageLocation } from "./HelpContent";
 import {
   Check,
+  ChevronRight,
+  CircleHelp,
   HardDrive,
-  Info,
   Keyboard,
   Minus,
   Monitor,
@@ -25,6 +26,7 @@ import {
   Palette,
   Plus,
   RotateCcw,
+  Search,
   Sun,
   Type,
   X,
@@ -33,6 +35,7 @@ import {
 type SettingsCategory = "appearance" | "writing" | "keyboard" | "files" | "help";
 
 interface Props {
+  initialCategory?: SettingsCategory;
   preferences: Preferences;
   storagePath: string;
   onChange(next: Preferences): void;
@@ -48,7 +51,7 @@ const categories = [
   { id: "writing", label: "Writing", icon: Type },
   { id: "keyboard", label: "Keyboard", icon: Keyboard },
   { id: "files", label: "Files", icon: HardDrive },
-  { id: "help", label: "Help & updates", icon: Info },
+  { id: "help", label: "Help & updates", icon: CircleHelp },
 ] as const;
 
 const shortcutGroupOrder: ShortcutGroup[] = [
@@ -87,7 +90,30 @@ const readingWidthOptions: Array<{ id: ReadingWidth; label: string; description:
   { id: "full", label: "Full", description: "Use the available pane" },
 ];
 
+const settingsIndex: [SettingsCategory, string, string, string][] = [
+  ["appearance", "Color mode", "mode", "system light dark"],
+  ["appearance", "Color theme", "palette", palettes.map(({ label }) => label).join(" ")],
+  ["appearance", "Interface scale", "scale", "zoom controls size"],
+  ["appearance", "Reduce motion", "motion", "animation"],
+  ["writing", "Smart quotes", "quotes", "curly apostrophes"],
+  ["writing", "Text size", "size", "font zoom editor preview"],
+  ["writing", "Line spacing", "spacing", "compact comfortable relaxed"],
+  ["writing", "Reading width", "width", "markdown focused balanced full"],
+  ["keyboard", "Keyboard shortcuts", "keys", "commands hotkeys"],
+  ["files", "Show favorites", "favorites", "stars sidebar bookmarks"],
+  ["files", "Show recent files", "recent", "history sidebar"],
+  ["files", "Local storage", "storage", "location path drafts recovery history"],
+  ["help", "Help & updates", "help", "version install tour about"],
+];
+
+const resetKeys: Partial<Record<SettingsCategory, (keyof Preferences)[]>> = {
+  appearance: ["themeMode", "palette", "uiScale", "reducedMotion"],
+  writing: ["textSize", "smartQuotes", "lineSpacing", "readingWidth"],
+  files: ["showFavorites", "showRecent"],
+};
+
 export function SettingsPanel({
+  initialCategory = "appearance",
   preferences,
   storagePath,
   onChange,
@@ -97,7 +123,49 @@ export function SettingsPanel({
   onTour,
   onBeforeInstall,
 }: Props) {
-  const [category, setCategory] = useState<SettingsCategory>("appearance");
+  const [category, setCategory] = useState<SettingsCategory>(initialCategory);
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const jump = useRef(initialCategory === "keyboard" ? "keys" : "");
+  const filter = query.trim().toLowerCase();
+  const matches = filter
+    ? settingsIndex.filter(([page, label, , hints]) =>
+        `${page} ${label} ${hints}`.toLowerCase().includes(filter),
+      )
+    : [];
+  const keys = resetKeys[category];
+  const pageLabel = categories.find(({ id }) => id === category)?.label;
+
+  function select(page: SettingsCategory, field = "") {
+    jump.current = field;
+    setQuery("");
+    setCategory(page);
+  }
+
+  useLayoutEffect(() => {
+    const opener = document.activeElement;
+    if (!jump.current) search.current?.focus({ preventScroll: true });
+    return () => {
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && opener instanceof HTMLElement)
+          opener.focus({ preventScroll: true });
+      });
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!jump.current || filter) return;
+    const field = content.current?.querySelector<HTMLElement>(`[data-setting="${jump.current}"]`);
+    jump.current = "";
+    const control =
+      field?.querySelector<HTMLElement>('[aria-pressed="true"], input, select') ??
+      field?.querySelector("button");
+    control?.focus({ preventScroll: true });
+    (control ?? field)?.scrollIntoView({ block: "nearest" });
+  }, [category, filter]);
+
   const [shortcutFilter, setShortcutFilter] = useState("");
   const term = shortcutFilter.trim().toLowerCase();
   const hotkeys = useMemo(() => Array.from(getHotkeyManager().registrations.state.values()), []);
@@ -130,10 +198,34 @@ export function SettingsPanel({
   return (
     <aside id="settings-panel" className="settings-panel" aria-label="Settings">
       <header className="settings-header">
-        <div>
-          <strong>Settings</strong>
-          <span>Personalize {PRODUCT_NAME}</span>
-        </div>
+        <strong>Settings</strong>
+        <label className="settings-search">
+          <Search />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Search settings"
+            placeholder="Search settings"
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || !query) return;
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setQuery("");
+              } else if (event.key === "Enter" && matches[0]) {
+                event.preventDefault();
+                select(matches[0][0], matches[0][2]);
+              } else if (event.key === "ArrowDown") {
+                event.preventDefault();
+                results.current?.querySelector("button")?.focus();
+              }
+            }}
+          />
+        </label>
         <button
           type="button"
           className="settings-close"
@@ -152,9 +244,9 @@ export function SettingsPanel({
               type="button"
               aria-label={label}
               title={label}
-              className={category === id ? "active" : undefined}
-              aria-current={category === id ? "page" : undefined}
-              onClick={() => setCategory(id)}
+              className={!filter && category === id ? "active" : undefined}
+              aria-current={!filter && category === id ? "page" : undefined}
+              onClick={() => select(id)}
             >
               <Icon />
               <span>{label}</span>
@@ -162,14 +254,45 @@ export function SettingsPanel({
           ))}
         </nav>
 
-        <div className="settings-content" key={category}>
+        {filter && (
+          <div ref={results} className="settings-content settings-results">
+            <output className="settings-footnote">
+              {matches.length
+                ? `Matching settings (${matches.length})`
+                : "No settings found. Try “theme”, “size” or “files”."}
+            </output>
+            {matches.map(([page, label, field]) => (
+              <button
+                type="button"
+                key={field}
+                onClick={() => select(page, field)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+                  event.stopPropagation();
+                  event.preventDefault();
+                  setQuery("");
+                  search.current?.focus();
+                }}
+              >
+                <span>
+                  {label}
+                  <small>{categories.find(({ id }) => id === page)?.label}</small>
+                </span>
+                <ChevronRight />
+              </button>
+            ))}
+          </div>
+        )}
+        <div ref={content} className="settings-content" hidden={!!filter} key={category}>
           {category === "help" ? (
-            <section className="settings-category" aria-label="Help and updates">
-              <div className="settings-section-heading">
-                <h2>Help & updates</h2>
-                <p>About the app, installed version, and updates.</p>
-              </div>
+            <section
+              className="settings-category"
+              aria-label="Help and updates"
+              data-setting="help"
+            >
               <HelpContent
+                storagePath={storagePath}
+                onShortcuts={() => select("keyboard", "keys")}
                 onAbout={onAbout}
                 onChangelog={onChangelog}
                 onTour={onTour}
@@ -181,10 +304,10 @@ export function SettingsPanel({
             <section aria-labelledby="settings-appearance-title">
               <div className="settings-section-heading">
                 <h2 id="settings-appearance-title">Appearance</h2>
-                <p>Every surface changes together—chrome, editor, preview, syntax, and diagrams.</p>
+                <p>System follows your device’s light or dark mode.</p>
               </div>
 
-              <div className="settings-group">
+              <div className="settings-group" data-setting="mode">
                 <span className="settings-label">Mode</span>
                 <fieldset className="theme-mode-grid" aria-label="Color mode">
                   {modes.map(({ id, label, icon: Icon }) => (
@@ -205,7 +328,7 @@ export function SettingsPanel({
                 </fieldset>
               </div>
 
-              <div className="settings-group">
+              <div className="settings-group" data-setting="palette">
                 <span className="settings-label">Color theme</span>
                 <div className="theme-palette-grid">
                   {palettes.map((palette) => (
@@ -232,10 +355,10 @@ export function SettingsPanel({
                 </div>
               </div>
 
-              <div className="settings-row">
+              <div className="settings-row" data-setting="scale">
                 <div>
                   <strong>Interface scale</strong>
-                  <span>Resize {PRODUCT_NAME}’s controls and chrome.</span>
+                  <span>Resize menus, buttons and panels.</span>
                   <span className="settings-shortcut-hint">
                     <kbd>{shortcutDisplay("Mod+=", "+")}</kbd>
                     <kbd>{shortcutDisplay("Mod+-")}</kbd>
@@ -255,10 +378,10 @@ export function SettingsPanel({
                 </select>
               </div>
 
-              <div className="settings-row">
+              <div className="settings-row" data-setting="motion">
                 <div id="reduced-motion-label">
                   <strong>Reduce motion</strong>
-                  <span>Keep state changes immediate and quiet.</span>
+                  <span>Turn off interface transitions.</span>
                 </div>
                 <input
                   id="reduced-motion"
@@ -281,7 +404,7 @@ export function SettingsPanel({
                 <p>Tune the editor and preview without changing the file.</p>
               </div>
 
-              <div className="settings-row">
+              <div className="settings-row" data-setting="quotes">
                 <div>
                   <label htmlFor="smart-quotes">
                     <strong>Smart quotes</strong>
@@ -302,7 +425,7 @@ export function SettingsPanel({
                 />
               </div>
 
-              <div className="settings-group">
+              <div className="settings-group" data-setting="size">
                 <div className="settings-label-row">
                   <span className="settings-label">Text size</span>
                   <output>{preferences.textSize}px</output>
@@ -335,9 +458,15 @@ export function SettingsPanel({
                     <Plus />
                   </button>
                 </div>
-                <div className="settings-range-scale" aria-hidden="true">
-                  <span>Smaller</span>
-                  <span>Larger</span>
+                <div
+                  className="writing-sample"
+                  aria-label="Writing preview"
+                  style={{ fontSize: preferences.textSize }}
+                >
+                  {preferences.smartQuotes
+                    ? "“Take a note,” she said."
+                    : '"Take a note," she said.'}
+                  <br />A new line starts here.
                 </div>
                 <div className="settings-shortcut-hint">
                   <kbd>{shortcutDisplay("Mod+Alt+=", "+")}</kbd>
@@ -347,7 +476,7 @@ export function SettingsPanel({
                 </div>
               </div>
 
-              <div className="settings-group">
+              <div className="settings-group" data-setting="spacing">
                 <span className="settings-label">Line spacing</span>
                 <div className="settings-choice-list">
                   {lineSpacingOptions.map((option) => (
@@ -368,7 +497,7 @@ export function SettingsPanel({
                 </div>
               </div>
 
-              <div className="settings-group">
+              <div className="settings-group" data-setting="width">
                 <span className="settings-label">Reading width</span>
                 <div className="settings-choice-list">
                   {readingWidthOptions.map((option) => (
@@ -397,7 +526,7 @@ export function SettingsPanel({
                 <h2 id="settings-keyboard-title">Keyboard</h2>
                 <p>Look up a command by name or key combination.</p>
               </div>
-              <div className="shortcut-filter">
+              <div className="shortcut-filter" data-setting="keys">
                 <input
                   type="search"
                   aria-label="Search keyboard shortcuts"
@@ -448,14 +577,36 @@ export function SettingsPanel({
             <section aria-labelledby="settings-files-title">
               <div className="settings-section-heading">
                 <h2 id="settings-files-title">Files</h2>
-                <p>{PRODUCT_NAME} stays local and lets the operating system own your files.</p>
+                <p>Choose which lists appear in the sidebar. Hiding a list keeps its entries.</p>
               </div>
-              <div className="settings-info-card">
-                <HardDrive />
-                <div>
-                  <strong>Local storage</strong>
-                  <span>{storagePath}</span>
-                </div>
+              {(
+                [
+                  ["showFavorites", "Show favorites"],
+                  ["showRecent", "Show recent files"],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  className="settings-row"
+                  key={key}
+                  data-setting={key === "showFavorites" ? "favorites" : "recent"}
+                >
+                  <strong>{label}</strong>
+                  <input
+                    className="settings-switch"
+                    type="checkbox"
+                    role="switch"
+                    checked={preferences[key]}
+                    aria-checked={preferences[key]}
+                    onChange={(event) => update(key, event.target.checked)}
+                  />
+                </label>
+              ))}
+              <div className="settings-group" data-setting="storage">
+                <span className="settings-label">Local storage</span>
+                <StorageLocation path={storagePath} />
+                <p className="settings-footnote">
+                  Recovery drafts and saved versions stay here. Save writes to the file you choose.
+                </p>
               </div>
               <div className="settings-info-card">
                 <Type />
@@ -467,19 +618,30 @@ export function SettingsPanel({
                   </span>
                 </div>
               </div>
-              <p className="settings-footnote">
-                No cloud, account, telemetry, or runtime network dependency.
-              </p>
             </section>
           ) : null}
         </div>
       </div>
 
       <footer className="settings-footer">
-        <button type="button" onClick={() => onChange(DEFAULT_PREFERENCES)}>
-          <RotateCcw />
-          Restore defaults
-        </button>
+        {keys && !filter ? (
+          <button
+            type="button"
+            aria-label={`Restore defaults for ${pageLabel}`}
+            disabled={keys.every((key) => preferences[key] === DEFAULT_PREFERENCES[key])}
+            onClick={() =>
+              onChange({
+                ...preferences,
+                ...Object.fromEntries(keys.map((key) => [key, DEFAULT_PREFERENCES[key]])),
+              })
+            }
+          >
+            <RotateCcw />
+            Reset {pageLabel}
+          </button>
+        ) : (
+          <span>{filter ? "Enter opens the first result" : pageLabel}</span>
+        )}
         <span>Saved automatically</span>
       </footer>
     </aside>

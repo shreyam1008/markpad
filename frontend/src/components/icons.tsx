@@ -10,6 +10,7 @@ import {
   ChevronsDownUp as ChevronsDownUpNode,
   ChevronsUpDown as ChevronsUpDownNode,
   Clock3 as Clock3Node,
+  CircleHelp as CircleHelpNode,
   Code2 as Code2Node,
   Columns2 as Columns2Node,
   SquareKanban as KanbanNode,
@@ -103,6 +104,7 @@ export const ChevronUp = icon(ChevronUpNode);
 export const ChevronsDownUp = icon(ChevronsDownUpNode);
 export const ChevronsUpDown = icon(ChevronsUpDownNode);
 export const Clock3 = icon(Clock3Node);
+export const CircleHelp = icon(CircleHelpNode);
 export const Code2 = icon(Code2Node);
 export const Columns2 = icon(Columns2Node);
 export const Kanban = icon(KanbanNode);

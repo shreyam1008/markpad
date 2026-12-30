@@ -201,6 +201,7 @@ simultaneous publication or silently leaving an old store release behind.
 
 | Version | Highlights |
 |---|---|
+| 0.15.8 | File menus at every interface scale, sidebar preferences, searchable Settings and offline Help |
 | 0.15.7 | Three primary Markdown views, selected-text Find, Match case, line and column jumps, reopen closed files, Wails 3.2 and Bun 1.5 |
 | 0.15.6 | Read-only selection, compact document and status bars, floating Format and Find, Markdown list markers |
 | 0.15.5 | Visible selections, copy feedback, editing at the Viewer position, Markdown block edits, recent tab Undo and lower typing latency |

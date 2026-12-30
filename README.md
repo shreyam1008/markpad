@@ -63,13 +63,14 @@ make build
 ./dist/markpad
 ```
 
-The release binary embeds the compiled frontend and runs it in the system webview. Linux builds use Wails 3.2's `gtk3` tag with WebKitGTK 4.1. `make check` uses Bun 1.5's built-in TypeScript checker, linter and formatter. See the [build and runtime measurements](BUNDLE_BUDGET.md#quillpane-0157-2026-12-30).
+The release binary embeds the compiled frontend and runs it in the system webview. Linux builds use Wails 3.2's `gtk3` tag with WebKitGTK 4.1. `make check` uses Bun 1.5's built-in TypeScript checker, linter and formatter. See the [build and runtime measurements](BUNDLE_BUDGET.md#quillpane-0158-2026-12-30).
 
 ## What It Does
 
-**[0.15.7 · Finding your place](TODO.md#0157--finding-your-place)** brings
-selected-text Find, Match case, `line:column` navigation and searchable shortcuts.
-To read the original Markdown with line numbers, choose **More → View raw Markdown (read-only)**.
+**[0.15.8 · File actions and settings](TODO.md#0158--file-actions-and-settings)**
+adds [right-click actions](docs/behavior.md#file-menus) for each sidebar list and the active tab.
+Search Settings for `sidebar` to hide a list without losing its entries.
+Press **F1** to search offline help or open the full shortcut list.
 
 - **Guided tour** — Help → Tour walks through 16 steps using bundled Driver.js
 - **Synchronized Split** — Editor and preview follow the same reading progress, with an off switch
@@ -92,7 +93,7 @@ To read the original Markdown with line numbers, choose **More → View raw Mark
 - **Session restore** — Reopen your notes, drafts, and favorites. Read-only large files can be reopened from Recents
 - **Sidebar** — Favorites / Open / Recent sections. Star on left, close on right. Collapse sections, drag-and-drop reorder
 - **Sidebar Outline** — Real-time markdown Table of Contents outline that scroll-syncs the editor and viewer panes
-- **Rich right-click** — Star, File Info, Open Folder, Copy Path, Close, Delete
+- **File menus** — Right-click or press `Shift+F10` to copy a name or path, open a folder, rename a file or manage Favorites and Recent
 - **File info** — Choose **More → File information** for the name, path, size, type, modified date, and Open Folder
 - **Format menu** — Open it in Markdown Editor or Split for bold, italic, headings, code, links, images, lists, tables and blockquotes
 - **Auto-list continuation** — Enter continues bullets, numbered lists, task lists. Empty prefix ends the list
@@ -198,6 +199,7 @@ JavaScript grammar on a full parse of the fixture: 46.51 ms versus 102.96 ms.
 
 | Version | Name | Highlights |
 |---------|------|------------|
+| 0.15.8 | File actions and settings | Keyboard-accessible file menus, sidebar options, writing preview, searchable Settings and offline Help |
 | 0.15.7 | Finding your place | A three-button Markdown toolbar, Find from selection, Match case, line and column jumps, reopen closed files and searchable shortcuts |
 | 0.15.6 | More room to read | Compact document and status bars, read-only selection, floating Find and stable Markdown views |
 | 0.15.5 | Selection and editing | Shared positions, copy feedback, faster large-file typing, Markdown block indentation, recent tab Undo and draft recovery fixes |

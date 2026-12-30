@@ -1,7 +1,7 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 
 const controls =
-  ":is(button, input, select, textarea, a[href]):not(:disabled, [tabindex='-1'], [hidden])";
+  ":is(button, input, select, textarea, a[href], summary):not(:disabled, [tabindex='-1'], [hidden])";
 
 // WebKit clears native ranges when the document becomes inert. Capture only
 // the endpoints, even for a selection spanning a very large rendered file.
@@ -58,6 +58,12 @@ export function useDialogFocus<T extends HTMLElement = HTMLElement>(
     const keydown = (event: KeyboardEvent) => {
       if (dialog.closest("[inert]") || event.isComposing) return;
       if (event.key === "Escape") {
+        if (
+          event.target instanceof Element &&
+          event.target.matches('.help-content input[type="search"]') &&
+          (event.target as HTMLInputElement).value
+        )
+          return;
         event.preventDefault();
         event.stopPropagation();
         dismiss();

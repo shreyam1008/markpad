@@ -10,6 +10,7 @@ import type {
   SessionState,
 } from "../workspace/types";
 import { FileBadge } from "./FileBadge";
+import { fileMenuTrigger, type FileMenuRequest } from "./FileMenu";
 import {
   FileText,
   Kanban,
@@ -25,6 +26,8 @@ import {
 interface SidebarProps {
   session: SessionState;
   collapsed: boolean;
+  showFavorites: boolean;
+  showRecent: boolean;
   outline: OutlineItem[];
   onCollapse(): void;
   onOpen(): void;
@@ -35,7 +38,7 @@ interface SidebarProps {
   onClose(note: NoteInfo): void;
   onRemoveRecent(path: string): void;
   onReorder(ids: string[]): void;
-  onContext(note: NoteInfo, x: number, y: number): void;
+  onContext(request: FileMenuRequest): void;
   onOutline(line: number): void;
 }
 
@@ -67,7 +70,12 @@ function SectionHead({
   onToggle(name: Section): void;
 }) {
   return (
-    <button data-section-toggle={name} className="section-head" onClick={() => onToggle(name)}>
+    <button
+      data-section-toggle={name}
+      className="section-head"
+      aria-expanded={!closed}
+      onClick={() => onToggle(name)}
+    >
       {closed ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
       <span>{label}</span>
     </button>
@@ -115,6 +123,8 @@ const OutlineItems = memo(function OutlineItems({
 function SidebarView({
   session,
   collapsed,
+  showFavorites,
+  showRecent,
   outline,
   onCollapse,
   onOpen,
@@ -264,7 +274,7 @@ function SidebarView({
         </button>
       </div>
       <div className="sidebar-scroll flex-1 overflow-y-auto px-2 pb-2">
-        {session.favorites.length > 0 && (
+        {showFavorites && session.favorites.length > 0 && (
           <section>
             <SectionHead
               name="favorites"
@@ -276,6 +286,9 @@ function SidebarView({
               session.favorites.map((favorite) => (
                 <button
                   key={favorite.path}
+                  title={favorite.path}
+                  aria-haspopup="menu"
+                  {...fileMenuTrigger({ source: "favorite", note: favorite }, onContext)}
                   className="w-full flex items-center gap-1.5 px-2.5 py-2 rounded-lg hover:bg-hover text-left"
                   onClick={() => onOpenPath(favorite.path)}
                 >
@@ -299,10 +312,7 @@ function SidebarView({
                   key={note.id}
                   className={`note-item group flex items-center gap-1.5 px-2.5 py-2 rounded-lg cursor-pointer transition-colors ${active ? "active" : "hover:bg-hover"}`}
                   draggable
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    onContext(note, event.clientX, event.clientY);
-                  }}
+                  {...fileMenuTrigger({ source: "open", note }, onContext)}
                   onDragStart={() => {
                     dragged.current = note.id;
                   }}
@@ -336,6 +346,8 @@ function SidebarView({
                   <button
                     type="button"
                     className="note-open flex flex-1 min-w-0 items-center gap-1.5 border-0 bg-transparent p-0 text-left"
+                    aria-haspopup="menu"
+                    title={note.path || note.title}
                     aria-current={active ? "page" : undefined}
                     onClick={() => onActivate(note.id)}
                   >
@@ -385,7 +397,7 @@ function SidebarView({
           </section>
         )}
 
-        {recents.length > 0 && (
+        {showRecent && recents.length > 0 && (
           <section>
             <div className="mx-2 border-t border-border-soft" />
             <SectionHead name="recent" label="Recent" closed={sections.recent} onToggle={toggle} />
@@ -393,14 +405,16 @@ function SidebarView({
               recents.map((recent: RecentInfo) => (
                 <div
                   key={recent.path}
+                  {...fileMenuTrigger({ source: "recent", note: recent }, onContext)}
                   className={`group flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg cursor-pointer hover:bg-hover ${recent.missing ? "opacity-55" : "text-muted"}`}
                   title={recent.path}
                 >
                   <button
                     type="button"
                     className="flex flex-1 min-w-0 items-center gap-1.5 border-0 bg-transparent p-0 text-left"
-                    disabled={recent.missing}
-                    onClick={() => onOpenPath(recent.path)}
+                    aria-haspopup="menu"
+                    aria-disabled={recent.missing}
+                    onClick={() => !recent.missing && onOpenPath(recent.path)}
                   >
                     <FileBadge path={recent.path} kind={recent.kind} />
                     <span className="flex-1 min-w-0">

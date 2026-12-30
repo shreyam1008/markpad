@@ -1,12 +1,13 @@
 # Quillpane feature roadmap
 
-Updated for v0.15.7 on 2026-12-30. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
+Updated for v0.15.8 on 2026-12-30. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
 
-## Desktop baseline — v0.15.7
+## Desktop baseline — v0.15.8
 
 Quillpane (formerly Markpad) is a local Markdown notepad for individual files:
 
 - Plain local files plus autosaved recovery drafts and bounded saved-version history.
+- Keyboard-accessible file menus, optional Favorites and Recent lists, searchable settings, a writing preview and offline help topics.
 - Markdown task files with List, Board, Calendar, movable/collapsible workflow columns, tags, due dates and times, editable OKLCH colors, highlighted search, context actions, and recoverable task Trash. See [task guide](tasks.md) and [visual verification](tasks-release-design-2026-09.md).
 - Markdown Editor, Split and Preview on the toolbar, with read-only raw Markdown under More. Numbered Editor and Viewer for TXT and JSON, with undoable formatting or display-only indentation for JSON.
 - Find from selection, Match case, line and column jumps, recently closed saved files and searchable keyboard shortcuts.

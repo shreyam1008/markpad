@@ -10,6 +10,40 @@ Quillpane uses Go, Wails and the OS WebView. Go embeds only the generated produc
 
 See [task planning and calendar](docs/tasks-release-design-2026-09.md) for earlier sizes, and the [badge/shared-renderer follow-up](docs/performance-followup-2026-09.md) for large-code measurements.
 
+## Quillpane 0.15.8, 2026-12-30
+
+File menus, Settings and Help use the existing Wails 3.2.0 WebView and
+frontend dependencies. `make check` passed the offline asset scan.
+
+| Local Linux amd64 build, bytes | 0.15.7 | 0.15.8 |
+|---|---:|---:|
+| Stripped executable | 16,439,584 | 16,460,064 |
+| Initial JavaScript | 1,545,137 | 1,553,399 |
+| CSS | 168,057 | 173,872 |
+| Deferred Mermaid script | 2,653,976 | 2,653,976 |
+
+The executable grew by 20 KiB (0.12%). The five embedded files total
+4,383,238 bytes, including the HTML entry and SVG mark.
+
+### Memory with a small note
+
+Median process-tree proportional set size (PSS), in MiB, over four offline
+pairs with alternating launch order. The comparison used the published
+0.15.7 Linux binary and a stripped local 0.15.8 build. Each run used a fresh
+profile, WebKitGTK under Xvfb, the same 1,073-character Markdown note and
+no inspector. The test summed `Pss` from `/proc/*/smaps_rollup` for the
+application and descendants 650 ms after rendering and after each action.
+
+| State, in order | 0.15.7 | 0.15.8 |
+|---|---:|---:|
+| Note open | 172.56 | 172.67 |
+| Help open | 178.19 | 176.42 |
+| Settings open after closing Help | 180.84 | 179.29 |
+| Both closed | 181.29 | 179.50 |
+
+The differences are small compared with run-to-run variation. This sample
+does not establish a general memory reduction or measure large-file editing.
+
 ## Quillpane 0.15.7, 2026-12-30
 
 ### Bun 1.5 development tools

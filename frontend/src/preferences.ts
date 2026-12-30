@@ -13,6 +13,8 @@ export interface Preferences {
   readingWidth: ReadingWidth;
   smartQuotes: boolean;
   reducedMotion: boolean;
+  showFavorites: boolean;
+  showRecent: boolean;
 }
 
 export const PREFERENCES_KEY = "markpad-preferences-v1";
@@ -31,6 +33,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   readingWidth: "balanced",
   smartQuotes: false,
   reducedMotion: false,
+  showFavorites: true,
+  showRecent: true,
 };
 
 const themeModes = new Set<ThemeMode>(["system", "light", "dark"]);
@@ -69,6 +73,8 @@ export function normalizePreferences(value: unknown): Preferences {
       ? (candidate.readingWidth as ReadingWidth)
       : DEFAULT_PREFERENCES.readingWidth,
     smartQuotes: candidate.smartQuotes === true,
+    showFavorites: candidate.showFavorites !== false,
+    showRecent: candidate.showRecent !== false,
     reducedMotion:
       typeof candidate.reducedMotion === "boolean"
         ? candidate.reducedMotion

@@ -7,6 +7,7 @@ import type {
   DocumentPosition,
   DocumentWorkspaceHandle,
 } from "../../src/components/DocumentWorkspace";
+import type { FileMenuRequest } from "../../src/components/FileMenu";
 import type { NoteInfo, SessionState, ViewMode } from "../../src/workspace/types";
 
 const window = new Window();
@@ -43,6 +44,7 @@ const { createHotkeyDefinitions, shortcutLabel } = await import("../../src/short
 const { DEFAULT_PREFERENCES } = await import("../../src/preferences");
 const { DeleteDialog } = await import("../../src/components/DeleteDialog");
 const { CommandPalette } = await import("../../src/components/CommandPalette");
+const { FileMenu, fileMenuTrigger, keepFileMenu } = await import("../../src/components/FileMenu");
 const { SettingsPanel } = await import("../../src/components/SettingsPanel");
 const { DocumentWorkspace } = await import("../../src/components/DocumentWorkspace");
 const { DocumentSlots } = await import("../../src/components/SourceNavigation");
@@ -66,6 +68,8 @@ let reportedDirty = false;
 const statuses: string[] = [];
 let draftFailure: Error | undefined;
 const draftWrites: { content: string; dirty: boolean }[] = [];
+let updateChecks = 0;
+let installs = 0;
 let positionWrites = 0;
 let pendingEdits = 0;
 let saveStarted!: () => void;
@@ -86,6 +90,13 @@ Object.assign(window, {
   go: {
     main: {
       App: {
+        CheckForUpdates: async () => {
+          updateChecks++;
+          return { available: true, latest: "1.0.0", asset: "fixture" };
+        },
+        DownloadAndOpenUpdate: async () => {
+          installs++;
+        },
         UpdateContent: async (_id: string, content: string, dirty: boolean) => {
           draftWrites.push({ content, dirty });
           if (draftFailure) throw draftFailure;
@@ -496,6 +507,138 @@ assert.equal(selectionAtCommand, "here", "More restores the selection before swi
 await act(async () => menu.unmount());
 menuHost.remove();
 
+// Exercise both input methods against the actual portal. A background row
+// must never save the active document or use its ID for a destructive action.
+const fileHost = window.document.createElement("div");
+window.document.body.append(fileHost);
+const fileRoot = createRoot(fileHost as unknown as HTMLElement);
+const pendingMenu: FileMenuRequest = {
+  x: 0,
+  y: 0,
+  target: { source: "open", note },
+  opener: fileHost as unknown as HTMLElement,
+};
+const refreshed = session();
+refreshed.notes[0].dirty = true;
+assert.equal(
+  keepFileMenu(pendingMenu, refreshed),
+  pendingMenu,
+  "a recovery write keeps the menu open",
+);
+refreshed.notes[0].path = "renamed.txt";
+assert.equal(keepFileMenu(pendingMenu, refreshed), undefined, "a rename invalidates the old path");
+refreshed.notes = [];
+assert.equal(keepFileMenu(pendingMenu, refreshed), undefined, "a removed file has no actions");
+const calls: string[] = [];
+function FileActions({
+  target,
+  readOnly,
+}: {
+  target: FileMenuRequest["target"];
+  readOnly: boolean;
+}) {
+  const [request, show] = useState<FileMenuRequest>();
+  return createElement(
+    "div",
+    null,
+    createElement("button", fileMenuTrigger(target, show), "File"),
+    request &&
+      createElement(FileMenu, {
+        request,
+        activeId: note.id,
+        scale: 1.5,
+        onDismiss: () => show(undefined),
+        onActivate: (id) => calls.push(`activate:${id}`),
+        onOpenPath: noop,
+        onToggleStar: noop,
+        onRemoveFavorite: (id) => calls.push(`unstar:${id}`),
+        onRemoveRecent: (path) => calls.push(`forget:${path}`),
+        onInfo: noop,
+        onFolder: noop,
+        onCopy: (value) => calls.push(`copy:${value}`),
+        onSaveAs: readOnly ? undefined : noop,
+        onRename: noop,
+        onClose: noop,
+        onDelete: (entry) => calls.push(`confirm:${entry.id}`),
+      }),
+  );
+}
+const fileMenu = () => window.document.querySelector('[role="menu"].context-menu');
+async function openMenu(target: FileMenuRequest["target"], readOnly = false) {
+  await act(async () => fileRoot.render(createElement(FileActions, { target, readOnly })));
+  await act(async () => {
+    fileHost.querySelector("button")!.dispatchEvent(
+      new window.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 110,
+        clientY: 92,
+        button: 2,
+      }),
+    );
+  });
+  const box = fileMenu()!;
+  assert.equal(box.parentElement, window.document.body);
+  assert.equal(box.style.left, "110px");
+  assert.equal(box.style.top, "92px");
+  const rows = [...box.querySelectorAll('[role="menuitem"]')];
+  assert.equal(window.document.activeElement, rows[0]);
+  return rows.map((row) => row.textContent);
+}
+async function pick(label: string) {
+  const row = [...fileMenu()!.querySelectorAll("button")].find(
+    (item) => item.textContent === label,
+  );
+  assert.ok(row, `action ${label} exists`);
+  await act(async () => row.click());
+  assert.equal(fileMenu(), null);
+}
+const background = { ...note, id: "other", title: "other.txt", path: "/docs/other.txt" };
+const backgroundItems = await openMenu({ source: "open", note: background });
+assert.equal(backgroundItems[0], "Switch to file");
+assert.ok(!backgroundItems.includes("Save as…"));
+await press("ArrowUp");
+assert.equal(window.document.activeElement?.textContent, "Delete file…");
+await press("ArrowDown");
+assert.equal(window.document.activeElement?.textContent, "Switch to file");
+await press("Escape");
+assert.equal(window.document.activeElement, fileHost.querySelector("button"));
+await press("F10", { shiftKey: true });
+await act(async () => {
+  fileMenu()!.dispatchEvent(new window.Event("scroll"));
+});
+await pick("Delete file…");
+await press("ContextMenu");
+await pick("Copy file path");
+await openMenu({ source: "favorite", note: { ...background, id: "bookmark" } });
+assert.equal(fileMenu()!.querySelector("[data-danger]"), null);
+await pick("Remove from favorites");
+const missingItems = await openMenu({ source: "recent", note: { ...background, missing: true } });
+assert.ok(!missingItems.includes("Open file"));
+assert.ok(!missingItems.includes("Delete file…"));
+await pick("Remove from recent");
+assert.deepEqual(calls, [
+  "confirm:other",
+  "copy:/docs/other.txt",
+  "unstar:bookmark",
+  "forget:/docs/other.txt",
+]);
+assert.deepEqual(await openMenu({ source: "open", note: { ...note, path: "" } }), [
+  "Save as…",
+  "File information",
+  "Close draft",
+  "Delete draft…",
+]);
+await act(async () => window.document.body.dispatchEvent(new window.Event("scroll")));
+assert.equal(fileMenu(), null);
+assert.ok(!(await openMenu({ source: "open", note }, true)).includes("Save as…"));
+await act(async () =>
+  window.document.body.dispatchEvent(new window.Event("pointerdown", { bubbles: true })),
+);
+assert.equal(fileMenu(), null);
+await act(async () => fileRoot.unmount());
+fileHost.remove();
+
 await showDocument("source", md, article);
 const raw = EditorView.findFromDOM(element.querySelector(".cm-content") as unknown as HTMLElement)!;
 assert.equal(raw.state.readOnly, true);
@@ -514,37 +657,83 @@ assert.equal(window.getSelection().toString(), "here", "Preview restores the raw
 const settingsHost = window.document.createElement("div");
 window.document.body.append(settingsHost);
 const settingsRoot = createRoot(settingsHost as unknown as HTMLElement);
+function SettingsTest() {
+  const [preferences, onChange] = useState(DEFAULT_PREFERENCES);
+  return createElement(SettingsPanel, {
+    preferences,
+    storagePath: "/data/notes",
+    onChange,
+    onClose: noop,
+    onAbout: noop,
+    onChangelog: noop,
+    onTour: noop,
+    onBeforeInstall: async () => {
+      throw new Error("draft write failed");
+    },
+  });
+}
 await act(async () => {
-  settingsRoot.render(
-    createElement(SettingsPanel, {
-      preferences: DEFAULT_PREFERENCES,
-      storagePath: "",
-      onChange: noop,
-      onClose: noop,
-      onAbout: noop,
-      onChangelog: noop,
-      onTour: noop,
-    }),
-  );
+  settingsRoot.render(createElement(SettingsTest));
 });
+const field = (selector: string) => settingsHost.querySelector(selector)!;
+const settingSearch = field('[aria-label="Search settings"]');
+assert.equal(window.document.activeElement, settingSearch);
+async function typeFilter(input: typeof settingSearch, value: string) {
+  await act(async () => {
+    input.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(
+      input,
+      value,
+    );
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+await typeFilter(settingSearch, "sidebar");
+assert.equal(settingsHost.querySelectorAll(".settings-results button").length, 2);
+await press("ArrowDown");
+assert.equal(window.document.activeElement, field(".settings-results button"));
+await press("Escape");
+assert.equal(window.document.activeElement, settingSearch);
+await typeFilter(settingSearch, "Recent");
+await press("Enter");
+const recentSwitch = '[data-setting="recent"] input';
+assert.equal(window.document.activeElement, field(recentSwitch));
+await act(async () => field(recentSwitch).click());
+await typeFilter(settingSearch, "smart quotes");
+await press("Enter");
+await act(async () => field("#smart-quotes").click());
+assert.match(field(".writing-sample").textContent, /“/);
+await act(async () => field(".settings-footer button").click());
+assert.doesNotMatch(field(".writing-sample").textContent, /“/);
+await act(async () => field('[aria-label="Files"]').click());
+assert.equal(field(recentSwitch).getAttribute("aria-checked"), "false");
+assert.equal(field(".help-storage code").textContent, "/data/notes");
+await act(async () => field('[aria-label="Help & updates"]').click());
+const helpSearch = field('[aria-label="Search help"]');
+await typeFilter(helpSearch, "JSON");
+assert.equal(settingsHost.querySelectorAll(".help-guides details[open]").length, 1);
+await press("Escape");
+assert.ok(settingsHost.querySelectorAll(".help-guides details").length > 1);
+assert.equal(updateChecks, 0, "help and search work without contacting GitHub");
+await act(async () => field(".update-panel button").click());
+assert.equal(updateChecks, 1);
+await act(async () => field(".update-panel button.primary").click());
+assert.match(field(".update-status").textContent, /draft write failed/);
+assert.equal(installs, 0, "failed draft flush blocks installation");
+await act(async () => field(".help-shortcut-link").click());
+assert.equal(window.document.activeElement, field(".shortcut-filter input"));
+await act(async () => field('[aria-label="Appearance"]').click());
 for (const button of settingsHost.querySelectorAll(".settings-nav button")) {
   assert.equal(button.getAttribute("aria-label"), button.textContent);
 }
 settingsHost.querySelector(".settings-content")!.scrollTop = 350;
 await act(async () => settingsHost.querySelector('button[aria-label="Keyboard"]')!.click());
 assert.equal(settingsHost.querySelector(".settings-content")!.scrollTop, 0);
-const shortcutInput = settingsHost.querySelector("input[type=search]")!;
+const shortcutInput = settingsHost.querySelector('input[aria-label="Search keyboard shortcuts"]')!;
 const allShortcuts = settingsHost.querySelectorAll(".shortcut-row").length;
 assert.ok(allShortcuts > 20);
 async function filterShortcuts(value: string) {
-  await act(async () => {
-    shortcutInput.focus();
-    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(
-      shortcutInput,
-      value,
-    );
-    shortcutInput.dispatchEvent(new window.Event("input", { bubbles: true }));
-  });
+  await typeFilter(shortcutInput, value);
   return [...settingsHost.querySelectorAll(".shortcut-row strong")].map((row) => row.textContent);
 }
 assert.deepEqual(await filterShortcuts("REOPEN"), ["Reopen closed file"]);

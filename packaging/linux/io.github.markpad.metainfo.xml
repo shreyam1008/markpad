@@ -47,6 +47,7 @@
   </keywords>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.15.8" date="2026-12-30"><description><p>Right-click files, drafts, favorites and recent items for actions specific to each. File menus stay aligned at any interface scale. Search settings and offline help, preview writing preferences and choose which sidebar lists to show.</p></description></release>
     <release version="0.15.7" date="2026-12-30"><description><p>Start Find with selected text, match case and jump to a line and column. Reopen recently closed files and search keyboard shortcuts. Markdown puts Editor, Split and Preview on the toolbar. Choose View raw Markdown under More to read the original markup with line numbers.</p></description></release>
     <release version="0.15.6" date="2026-12-30"><description><p>Read more lines at once. Viewer and Source hide the editing caret. Use the status bar for line jumps, page navigation, selection copying and zoom. Switch Markdown views without moving the top of the page.</p></description></release>
     <release version="0.15.5" date="2026-12-16"><description><p>See the full selection and get confirmation when copying. Continue editing where you clicked in Viewer. This release also improves typing speed in large files, Markdown editing, Undo and draft recovery.</p></description></release>

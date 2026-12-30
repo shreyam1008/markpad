@@ -198,6 +198,13 @@ export function ReloadActiveFromDisk(markpadContent: string, ...expectedID: stri
     return $Call.ByID(1986643543, markpadContent, expectedID);
 }
 
+/**
+ * Favorites have their own IDs and can outlive the open document or the file.
+ */
+export function RemoveFavorite(id: string): $CancellablePromise<$models.SessionState> {
+    return $Call.ByID(4258724909, id);
+}
+
 export function RemoveRecent(path: string): $CancellablePromise<$models.SessionState> {
     return $Call.ByID(928706366, path);
 }

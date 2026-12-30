@@ -7,7 +7,7 @@ import {
   Clock3,
   Ellipsis,
   Files,
-  Info,
+  CircleHelp,
   Search,
   Settings,
   WindowClose,
@@ -17,7 +17,7 @@ import {
 } from "./icons";
 
 interface Props {
-  activeSurface?: "files" | "search" | "history" | "settings" | "more";
+  activeSurface?: "files" | "search" | "history" | "settings" | "help" | "more";
   onFiles?(): void;
   onSearch?(): void;
   searchDisabled?: boolean;
@@ -131,9 +131,11 @@ export function AppTitlebar({
               data-titlebar-interactive
               className={activeSurface === "settings" ? "active" : undefined}
               aria-pressed={activeSurface === "settings"}
+              aria-label="Settings"
+              aria-keyshortcuts={shortcutLabel("general.preferences")}
               data-tour="settings"
               onClick={onSettings}
-              title="Settings"
+              title={`Settings (${shortcutLabel("general.preferences")})`}
             >
               <Settings />
               <span>Settings</span>
@@ -144,10 +146,15 @@ export function AppTitlebar({
               type="button"
               data-titlebar-interactive
               data-tour="help"
+              className={activeSurface === "help" ? "active" : undefined}
+              aria-label="Help & updates"
+              aria-expanded={activeSurface === "help"}
+              aria-haspopup="dialog"
+              aria-keyshortcuts={shortcutLabel("app.help")}
               onClick={onHelp}
-              title="Help, version and updates"
+              title={`Help & updates (${shortcutLabel("app.help")})`}
             >
-              <Info />
+              <CircleHelp />
               <span>Help</span>
             </button>
           ) : null}

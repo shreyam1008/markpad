@@ -96,4 +96,14 @@ describe("preferences", () => {
     });
     expect(root.style.colorScheme).toBe("dark");
   });
+
+  test("keeps existing sidebar lists visible until explicitly hidden", () => {
+    expect(normalizePreferences({ showFavorites: 0, showRecent: "false" })).toMatchObject({
+      showFavorites: true,
+      showRecent: true,
+    });
+    const target = storage();
+    savePreferences({ ...DEFAULT_PREFERENCES, showFavorites: false, showRecent: false }, target);
+    expect(loadPreferences(target)).toMatchObject({ showFavorites: false, showRecent: false });
+  });
 });

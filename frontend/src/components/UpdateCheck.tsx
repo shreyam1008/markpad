@@ -4,6 +4,7 @@ import markURL from "../assets/markpad-mark.svg";
 import { SOURCE_URL, VERSION, VERSION_NAME } from "../brand";
 import { client } from "../workspace/client";
 import type { UpdateInfo } from "../workspace/types";
+import { ExternalLink, RefreshCw } from "./icons";
 
 export function UpdateCheck({ onBeforeInstall }: { onBeforeInstall?(): Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -40,7 +41,7 @@ export function UpdateCheck({ onBeforeInstall }: { onBeforeInstall?(): Promise<v
   );
 
   const check = async () => {
-    if (busy) return;
+    if (busy || downloading) return;
 
     setBusy(true);
 
@@ -72,18 +73,19 @@ export function UpdateCheck({ onBeforeInstall }: { onBeforeInstall?(): Promise<v
   const download = async () => {
     if (busy || downloading) return;
 
+    setDownloading(true);
+    setProgress(0);
+    setMessage("Preparing verified update…");
     try {
       await onBeforeInstall?.();
     } catch (error) {
-      if (mounted.current) setMessage(`Could not preserve document state: ${String(error)}`);
+      if (mounted.current) {
+        setMessage(`Could not preserve document state: ${String(error)}`);
+        setDownloading(false);
+      }
       return;
     }
-
-    setDownloading(true);
-
-    setProgress(0);
-
-    setMessage("Preparing verified update…");
+    if (!mounted.current) return;
 
     try {
       const message = await client.downloadAndOpenUpdate();
@@ -103,34 +105,46 @@ export function UpdateCheck({ onBeforeInstall }: { onBeforeInstall?(): Promise<v
       aria-busy={busy || downloading}
     >
       <div className="update-brand">
-        <img src={markURL} alt="" width="40" height="40" />
+        <img src={markURL} alt="" width="36" height="36" />
         <div>
           <h3>Quillpane</h3>
-          <p>Local Markdown notepad · Formerly Markpad</p>
+          <p>Local Markdown notepad</p>
         </div>
       </div>
       <div className="update-versions">
         <div>
-          <span>Installed version:</span>
+          <span>Installed version</span>
           <strong className="version-badge">{VERSION}</strong>
           <small>{VERSION_NAME}</small>
         </div>
         <div>
-          <span>Latest GitHub release:</span>
-          <strong className="version-latest">{result?.latest ?? "Not checked"}</strong>
+          <span>Latest GitHub release</span>
+          <strong className="version-latest">
+            {busy ? "Checking…" : (result?.latest ?? "Not checked")}
+          </strong>
           <small>
             {result
               ? result.available
                 ? "Update available"
                 : "Version checked"
-              : "Check when you’re ready"}
+              : "Manual check only"}
           </small>
         </div>
       </div>
-      <p>Check the latest release on GitHub. Your documents stay on this computer.</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="help-actions">
         <button className="confirm-btn" disabled={busy || downloading} onClick={() => void check()}>
+          <RefreshCw />
           {busy ? "Checking…" : "Check for updates"}
+        </button>
+        <button
+          className="confirm-btn"
+          onClick={() =>
+            void client
+              .openURL(`${SOURCE_URL}/releases/latest`)
+              .catch(() => setMessage("Could not open release notes"))
+          }
+        >
+          Release notes & downloads <ExternalLink />
         </button>
         {result?.available && !result.managed && result.asset && (
           <button
@@ -146,7 +160,7 @@ export function UpdateCheck({ onBeforeInstall }: { onBeforeInstall?(): Promise<v
       </div>
       {downloading && <progress aria-label="Update download" max="100" value={progress} />}
       <output className="update-status" aria-live="polite">
-        {message}
+        {message || "Checks run only when you ask. Your documents stay on this computer."}
       </output>
       {result?.managed && (
         <p>
@@ -169,26 +183,10 @@ export function UpdateCheck({ onBeforeInstall }: { onBeforeInstall?(): Promise<v
           Open Microsoft Store
         </button>
       )}
-      <button
-        className="confirm-btn"
-
-        onClick={() =>
-          void client
-
-            .openURL(`${SOURCE_URL}/releases/latest`)
-
-            .catch(() => setMessage("Could not open release notes"))
-        }
-      >
-        Release notes & downloads
-      </button>
-      {result?.available && (
+      {result?.available && !result.managed && result.asset && (
         <p>
-          The download is checked against its release checksum first. Save your work before
-          installing: Windows runs the signed setup after Quillpane closes, while Linux updates the
-          existing binary, AppImage, or Debian package and restarts the app. A system authorization
-          prompt may appear. Store installations use their store updater; existing notes and
-          settings are preserved.
+          Save your work first. Quillpane verifies the download before closing for Windows Setup or
+          restarting on Linux. Your system may ask for permission.
         </p>
       )}
     </section>
