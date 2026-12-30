@@ -172,6 +172,34 @@ Quillpane opens individual files and recovery drafts. The folder workspace featu
 - Help exposes About, installed/latest versions, updates, and the offline Driver.js tour. Starting or leaving the tour must not change or save documents.
 - Do not restore folder scanning, indexing, watchers, or workspace commands without separate approval.
 
+## File menus
+
+Right-click the file name above the document or a sidebar entry. With a
+sidebar entry focused, press **Shift+F10** or the keyboard menu key. Use
+the arrow keys, Home or End to move, Enter to choose and Escape to return.
+At high interface scale, long menus scroll inside the window.
+
+- An open file offers file information, favorites, its containing folder,
+  copying the file name or full path, rename, close and confirmed deletion.
+  Choose **Switch to file** on a background entry. **Save as** acts on the
+  active editable document.
+- A draft has no disk path. Save it first to use path and folder actions.
+- **Remove from favorites** and **Remove from recent** only remove list
+  entries. A missing recent file still offers its recorded name and path.
+
+## Settings and Help
+
+Open **Settings** with **Ctrl/Cmd+,** and type a preference name. Enter
+opens the first result. Try `spacing`, `dark` or `sidebar`. Appearance,
+Writing and Files each have their own reset button. Writing previews text
+size, line spacing and smart quotes. Under Files, hide Favorites or Recent
+without clearing the list, or copy the location of recovery data.
+
+Press **F1** to search offline topics and common shortcuts. Choose **All
+shortcuts** for the searchable keyboard list. **Start guided tour** walks
+through the controls without changing the document. Check for updates
+contacts GitHub only when selected.
+
 ## Keyboard workflow
 
 `Ctrl+P` opens the command palette, which searches visibly separated Files and Actions; prefixing a query with `>` limits it to actions. `Ctrl+F` searches the active file. Arrow keys select results and Enter opens or runs them. `Ctrl+Tab` and `Ctrl+Shift+Tab` move between open documents. `Ctrl+1`, `Ctrl+2`, and `Ctrl+3` select Editor, Split, and Preview or Viewer when supported. Holding Ctrl or Command reveals shortcut badges on primary controls.
