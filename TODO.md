@@ -7,7 +7,7 @@
 - [x] Separate favorite and recent entry removal from file deletion. Preserve both lists when writing the session fails.
 - [x] Add preference search, a live writing sample, per-category reset, optional sidebar lists and a copyable storage path.
 - [x] Make Help searchable offline and connect it to the full shortcut list. Keep update checks manual and block installation after a failed draft write.
-- [ ] Verify the published packages and update the [distribution checklist](packaging/PUBLICATION-TODO.md).
+- [x] Check all ten [0.15.8 downloads](https://github.com/shreyam1008/markpad/releases/tag/v0.15.8), signed APT and the Linux upgrade from 0.15.7. Record [store submissions and remaining checks](packaging/PUBLICATION-TODO.md#current-release-0158).
 
 ## 0.15.7 — Finding your place
 

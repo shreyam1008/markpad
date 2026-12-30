@@ -44,6 +44,26 @@ application and descendants 650 ms after rendering and after each action.
 The differences are small compared with run-to-run variation. This sample
 does not establish a general memory reduction or measure large-file editing.
 
+### Published downloads
+
+All ten [release files](https://github.com/shreyam1008/markpad/releases/tag/v0.15.8)
+matched their workflow artifacts. The Linux executable contains the five
+frontend files measured above, byte for byte. The macOS executable is inside
+both the DMG and the ZIP. The Snap also has a 94-byte SHA-256 file.
+
+| File, bytes | 0.15.7 | 0.15.8 | Increase |
+|---|---:|---:|---:|
+| Linux x64 executable | 16,439,496 | 16,459,976 | 20,480 |
+| Windows x64 executable | 16,869,376 | 16,888,320 | 18,944 |
+| macOS arm64 executable | 15,277,762 | 15,294,274 | 16,512 |
+| Debian package | 5,399,428 | 5,403,106 | 3,678 |
+| AppImage | 6,644,928 | 6,649,024 | 4,096 |
+| Snap | 81,596,416 | 81,600,512 | 4,096 |
+| Windows Setup | 6,613,935 | 6,619,600 | 5,665 |
+| Windows MSIX | 6,680,645 | 6,690,242 | 9,597 |
+| macOS DMG | 6,825,508 | 6,833,604 | 8,096 |
+| macOS ZIP | 5,993,297 | 5,997,266 | 3,969 |
+
 ## Quillpane 0.15.7, 2026-12-30
 
 ### Bun 1.5 development tools

@@ -2,7 +2,49 @@
 
 Updated: 2026-12-30. Existing logo and compatibility identifiers stay unchanged.
 
-## Current release: 0.15.7
+## Current release: 0.15.8
+
+Source: [`6d008b1`](https://github.com/shreyam1008/markpad/commit/6d008b1928627358c7573d42d508a219513ec634).
+[Main CI](https://github.com/shreyam1008/markpad/actions/runs/52721923928)
+and all eight [release jobs](https://github.com/shreyam1008/markpad/actions/runs/52721924680)
+passed. All ten download URLs returned HTTP 200. The downloaded files matched
+their published sizes, SHA-256 digests and workflow artifacts. See
+[package sizes and memory measurements](../BUNDLE_BUDGET.md#quillpane-0158-2026-12-30).
+
+| Channel | State on 30 December 2026 |
+|---|---|
+| GitHub | [**0.15.8 published**](https://github.com/shreyam1008/markpad/releases/tag/v0.15.8) as the latest stable release |
+| Website / signed APT | [**0.15.8 live**](https://quillpane.shreyam1008.com.np/#downloads). The homepage and Windows guide link to the release. Both indexes matched the signed `InRelease` and the `.deb` matched GitHub byte for byte. The [public HTTPS install and removal](https://github.com/shreyam1008/markpad/actions/runs/52721924680/job/163173747384) passed |
+| Scoop | [**0.15.8 live**](https://github.com/shreyam1008/scoop-bucket/pull/24), merge `fbb1656`. Verified the public Setup URL and SHA-256. Windows install, version, uninstall and autoupdate checks passed [before](https://github.com/shreyam1008/scoop-bucket/actions/runs/52723592990) and [after merge](https://github.com/shreyam1008/scoop-bucket/actions/runs/52723946230) |
+| WinGet | [**0.15.8 submitted**](https://github.com/microsoft/winget-pkgs/pull/521832) for `ShreyamAdhikari.Markpad`. The three uploaded files match the manifests validated against schema 1.28 on Linux. The installer URL and SHA-256 match Windows Setup. Upstream validation and merge are pending |
+| Microsoft Store | **0.15.8.0 in certification**. Submission 7 includes the validated x64 MSIX and updated English release notes. Publication starts after approval. The [public catalogs](https://apps.microsoft.com/detail/9MZDJLQ6V8L3) for India, Nepal and the US still reported **0.15.7.0** after submission |
+| Snap Store | **0.13.4 candidate, revision 1** is the only public amd64 channel. The 0.15.8 Snap and checksum are on GitHub. Once the publisher configures `SNAPCRAFT_STORE_CREDENTIALS`, run [Publish verified Snap artifact](https://github.com/shreyam1008/markpad/actions/workflows/snap-publish.yml) for `v0.15.8` and test the candidate before promotion |
+| Flathub | **Unpublished**. The [portal PR](https://github.com/shreyam1008/markpad/pull/12) remains a draft. Flatpak validation, portal testing and human submission are still required |
+
+In a disposable Linux profile, Help in the published 0.15.7 executable
+downloaded and installed 0.15.8. The new process reopened the same note,
+whose bytes were unchanged, and a second check reported 0.15.8 as current.
+The public install script also upgraded 0.15.7 and detected the current
+version on a second run. A separate upgrade test preserved a dirty draft,
+Editor mode, theme, interface scale, text size and reduced motion. Both
+new sidebar preferences defaulted to visible.
+
+The Linux executable matched the copies in the `.deb` and AppImage.
+Offline checks covered the file menu at 130% scale, keyboard and pointer
+copy actions, Settings and Help search, navigation, Find and reopening.
+TXT and JSON edits preserved CRLF through Save, Undo and Redo. Copying
+the original JSON returned all 5,320,897 bytes.
+
+Windows Setup and MSIX contained the standalone x64 executable. The macOS
+arm64 DMG and ZIP matched in executable, icon and version. The Snap passed
+checksum, strict confinement metadata and version checks. Windows and
+macOS GUI upgrades and a confined Snap launch remain unverified.
+
+Windows Setup SHA-256: `6ff0bcedcfced85245bc7413f26e1506e1508bb74b4829a987879de16c311123`.
+MSIX SHA-256: `46e4e8ab929ff7c1d8e8e189754967ce7d60d41a31e2898239749cafd267ac87`.
+Snap SHA-256: `ef139011a966b91e01d793faec8e6df9bf69e110283eb89f6b3d5aead8652225`.
+
+## Previous release: 0.15.7
 
 Source: [`b4fd92e`](https://github.com/shreyam1008/markpad/commit/b4fd92ec05115037dc5c33dc75bbe8f0b4db38df).
 [Main CI](https://github.com/shreyam1008/markpad/actions/runs/52706659154)
