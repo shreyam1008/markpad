@@ -14,7 +14,7 @@ import (
 	"markpad/internal/brand"
 )
 
-const Version = "0.15.6"
+const Version = "0.15.7"
 
 // Linker-overridable for isolated QA builds; releases always use the brand contract default.
 var singleInstanceID = brand.SingleInstanceID
@@ -216,6 +216,7 @@ func desktopMenu(app *App) *application.Menu {
 	file := menu.AddSubmenu("File")
 	add(file, "New Note", "N", "new")
 	add(file, "Open...", "O", "open")
+	add(file, "Reopen Closed File", "Shift+T", "reopen")
 	file.AddSeparator()
 	add(file, "Save", "S", "save")
 	add(file, "Save As...", "Shift+S", "saveas")
@@ -239,6 +240,7 @@ func desktopMenu(app *App) *application.Menu {
 	add(view, "Toggle Sidebar", "Shift+B", "togglesidebar")
 	view.AddSeparator()
 	add(view, "Find", "F", "find")
+	add(view, "Go to Line", "G", "line")
 	add(view, "Version History", "H", "history")
 	view.AddSeparator()
 	add(view, "Increase Interface Scale", "=", "zoomin")

@@ -20,6 +20,7 @@ interface Props {
   activeSurface?: "files" | "search" | "history" | "settings" | "more";
   onFiles?(): void;
   onSearch?(): void;
+  searchDisabled?: boolean;
   onHistory?(): void;
   onSettings?(): void;
   onMore?(): void;
@@ -31,6 +32,7 @@ export function AppTitlebar({
   activeSurface,
   onFiles,
   onSearch,
+  searchDisabled,
   onHistory,
   onSettings,
   onMore,
@@ -96,8 +98,14 @@ export function AppTitlebar({
               className={activeSurface === "search" ? "active" : undefined}
               aria-pressed={activeSurface === "search"}
               data-tour="search"
+              disabled={searchDisabled}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={onSearch}
-              title={`Find in file (${shortcutLabel("navigation.find")})`}
+              title={
+                searchDisabled
+                  ? "Find is available in text documents"
+                  : `Find in file (${shortcutLabel("navigation.find")})`
+              }
             >
               <Search />
               <span>Search</span>
@@ -149,6 +157,7 @@ export function AppTitlebar({
               data-titlebar-interactive
               className={activeSurface === "more" ? "active" : undefined}
               aria-pressed={activeSurface === "more"}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={onMore}
               title="All actions"
             >

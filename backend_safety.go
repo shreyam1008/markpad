@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"log"
@@ -49,10 +50,14 @@ func readFileWithinLimit(path string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("file is too large to open in %s (%d MiB limit)", brand.ProductName, limit>>20)
 	}
 
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil {
+	// Reserve room for ReadFrom's final EOF probe so a stable file fits in
+	// one buffer. Keep the independent read limit in case it grows after Stat.
+	var buf bytes.Buffer
+	buf.Grow(int(info.Size()) + bytes.MinRead)
+	if _, err := buf.ReadFrom(io.LimitReader(file, limit+1)); err != nil {
 		return nil, err
 	}
+	data := buf.Bytes()
 	if int64(len(data)) > limit {
 		return nil, fmt.Errorf("file is too large to open in %s (%d MiB limit)", brand.ProductName, limit>>20)
 	}

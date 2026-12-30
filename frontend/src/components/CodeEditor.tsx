@@ -566,7 +566,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     smartQuotes = false,
     onCopy,
     jsonAction,
-    snapshot,
+    snapshot: snapshotRef,
     getInitialPosition,
     onChange,
     onScroll,
@@ -591,9 +591,11 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const smartQuotesRef = useRef(smartQuotes);
   const key = languageKeyForPath(path);
   const strictJSON = fileExtension(path) === "json";
-  const viewLabel = key === "markdown" ? "source" : "viewer";
-  const surfaceLabel = `${key === "txt" || !key ? "Plain text" : key} ${readOnly ? viewLabel : "editor"}`;
-  const copyLabel = viewLabel === "source" ? "Copy Markdown source" : "Copy original";
+  const rawMarkdown = readOnly && key === "markdown";
+  const surfaceLabel = rawMarkdown
+    ? "Raw Markdown (read-only)"
+    : `${key === "txt" || !key ? "Plain text" : key} ${readOnly ? "viewer" : "editor"}`;
+  const copyLabel = rawMarkdown ? "Copy raw Markdown" : "Copy original";
   const jsonSections = strictJSON || key === "jsonc";
   const sourceFolding = jsonSections || languageHasSourceFolds(path);
   const collapseFrame = useRef(0);
@@ -602,12 +604,14 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
   const [collapsing, setCollapsing] = useState(false);
   const [markdownLimited, setMarkdownLimited] = useState(false);
 
-  latestValue.current = value;
-  onChangeRef.current = onChange;
-  onScrollRef.current = onScroll;
-  onSelectionChangeRef.current = onSelectionChange;
-  onHistoryAvailabilityRef.current = onHistoryAvailability;
-  smartQuotesRef.current = smartQuotes;
+  useLayoutEffect(() => {
+    latestValue.current = value;
+    onChangeRef.current = onChange;
+    onScrollRef.current = onScroll;
+    onSelectionChangeRef.current = onSelectionChange;
+    onHistoryAvailabilityRef.current = onHistoryAvailability;
+    smartQuotesRef.current = smartQuotes;
+  });
 
   // Set the initial size before creating the view. A resize snapshot taken
   // on mount would replace the incoming scroll target with the top of the file.
@@ -705,7 +709,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       updateListener,
       ...(readOnly ? [] : [placeholder("Start writing…")]),
     ];
-    const retained = snapshot?.current;
+    const retained = snapshotRef?.current;
     const restored = retained?.value === initialValue ? retained?.state : undefined;
     changedChars.current = restored && retained ? retained.changedChars : 0;
     const doc = restored?.doc ?? sourceDocument(initialValue);
@@ -716,7 +720,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       : undefined;
     const folds = location?.folds;
     if (folds?.size) extensions.push(foldState.init(() => folds));
-    if (snapshot && !readOnly) snapshot.current = undefined;
+    if (snapshotRef && !readOnly) snapshotRef.current = undefined;
     const state =
       restored && !readOnly
         ? restored.update({
@@ -745,8 +749,8 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
     if (location) currentView.focus();
     else if (position?.top) restoreSourceTop(currentView, position.top);
     return () => {
-      if (snapshot && !readOnly) {
-        snapshot.current = snapshotHistory(
+      if (snapshotRef && !readOnly) {
+        snapshotRef.current = snapshotHistory(
           currentView.state,
           renderedValue.current,
           changedChars.current,
@@ -756,7 +760,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       currentView.destroy();
       if (view.current === currentView) view.current = null;
     };
-  }, [getInitialPosition, lineBreak, positionField, readOnly, snapshot, sourceFolding, wrap]);
+  }, [getInitialPosition, lineBreak, positionField, readOnly, snapshotRef, sourceFolding, wrap]);
 
   useEffect(() => {
     const currentView = view.current;
@@ -1081,7 +1085,7 @@ export const CodeEditor = forwardRef<EditorHandle, Props>(function CodeEditor(
       </DocumentTools>
       <LineJump
         position={positionField}
-        onJump={(line) => view.current && goToSourceLine(view.current, line)}
+        onJump={(line, column) => view.current && goToSourceLine(view.current, line, column)}
       />
       {markdownLimited && <p className="large-text-notice">{markdownSyntaxNotice}</p>}
       <div

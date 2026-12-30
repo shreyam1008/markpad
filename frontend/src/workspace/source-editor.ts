@@ -161,9 +161,23 @@ export function revealSourceRange(view: EditorView, from: number, to = from) {
   view.dispatch({ selection, effects });
 }
 
-export function goToSourceLine(view: EditorView, line: number) {
+export function parseLineJump(value: string, allowColumn: boolean) {
+  const match = /^(\d+)(?::(\d+))?$/.exec(value.trim());
+  if (!match || (!allowColumn && match[2])) return;
+  const line = Number(match[1]);
+  const column = Number(match[2] ?? 1);
+  if (line > 0 && column > 0 && Number.isSafeInteger(line) && Number.isSafeInteger(column))
+    return { line, column };
+}
+
+export function goToSourceLine(view: EditorView, line: number, column = 1) {
   const doc = view.state.doc;
-  revealSourceRange(view, doc.line(Math.min(line, doc.lines)).from);
+  const target = doc.line(Math.min(line, doc.lines));
+  // Use the same 1-based UTF-16 columns as the status bar, keeping a caret
+  // requested in the middle of a surrogate pair before the whole character.
+  let offset = Math.min(column - 1, target.length);
+  if (offset && /[\uDC00-\uDFFF]/.test(target.text.charAt(offset))) offset--;
+  revealSourceRange(view, target.from + offset);
   view.focus();
 }
 

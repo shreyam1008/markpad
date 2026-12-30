@@ -26,7 +26,8 @@ export async function renderMermaidDiagrams(nodes: HTMLElement[], isCurrent: () 
       tertiaryColor: designToken("--mp-paper"),
       background: designToken("--mp-paper"),
     },
-    flowchart: { htmlLabels: false, useMaxWidth: true },
+    // Mermaid 13 uses SVG text by default. Keep the HTML labels plugin out.
+    flowchart: { useMaxWidth: true },
   });
 
   for (const node of nodes) {
@@ -35,14 +36,14 @@ export async function renderMermaidDiagrams(nodes: HTMLElement[], isCurrent: () 
     node.setAttribute("aria-label", "Mermaid diagram");
     const source = node.textContent ?? "";
     try {
-      const valid = await mermaid.parse(source, { suppressErrors: true });
-      if (!valid) throw new Error("Invalid Mermaid diagram");
-      await mermaid.run({ nodes: [node], suppressErrors: true });
-      node.removeAttribute("aria-busy");
+      await mermaid.run({ nodes: [node] });
+      if (!node.querySelector("svg")) throw new Error("Missing diagram");
     } catch {
-      node.removeAttribute("aria-busy");
+      node.textContent = source;
       node.classList.add("mermaid-error");
       node.setAttribute("aria-label", "Mermaid diagram could not be rendered");
+    } finally {
+      node.removeAttribute("aria-busy");
     }
   }
 }

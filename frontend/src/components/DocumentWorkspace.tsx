@@ -20,11 +20,12 @@ import {
   previewLocation,
   previewOffsets,
   retainPreviewClick,
+  selectedPreviewText,
   selectPreview,
 } from "../preview/navigation";
 import { isRelativeMarkdownAsset, renderCode, renderMarkdown } from "../preview/render";
 import { pairedScrollTop } from "../preview/scroll";
-import { exceedsHighlightLimit, findText } from "../preview/text-blocks";
+import { exceedsHighlightLimit, FIND_SELECTION_LIMIT, findText } from "../preview/text-blocks";
 import { client } from "../workspace/client";
 import {
   editorStats,
@@ -76,11 +77,20 @@ const HISTORY_CHAR_LIMIT = 1_000_000;
 const LOCAL_IMAGE_LIMIT = 24;
 const LOCAL_IMAGE_CACHE_CHAR_LIMIT = 12 * 1024 * 1024;
 
-function revealWrappedTextareaPosition(input: HTMLTextAreaElement, position: number) {
+function revealWrappedTextareaPosition(
+  input: HTMLTextAreaElement,
+  position: number,
+  highlight?: HTMLElement | null,
+  center = true,
+) {
   const style = getComputedStyle(input);
+  // Match the WebView's scaled font metrics before wrapping. Scaling the
+  // unzoomed result afterwards accumulates rounding errors on long lines.
+  const zoom = Number(input.closest<HTMLElement>("#app")?.style.zoom) || 1;
   const mirror = document.createElement("div");
   Object.assign(mirror.style, {
     position: "fixed",
+    zoom,
     inset: "0 auto auto -10000px",
     visibility: "hidden",
     pointerEvents: "none",
@@ -103,13 +113,49 @@ function revealWrappedTextareaPosition(input: HTMLTextAreaElement, position: num
   });
   mirror.textContent = input.value.slice(0, position);
   const marker = document.createElement("span");
-  marker.textContent = input.value.slice(position, position + 1) || "\u200b";
+  // Bound the number of overlay fragments for a very long pasted query.
+  // The textarea's own selection still contains the entire match.
+  const end = highlight ? Math.min(input.selectionEnd, position + 4096) : position + 1;
+  marker.textContent = input.value.slice(position, end) || "\u200b";
   mirror.append(marker);
+  // Include the rest of the word so a hit at a wrap boundary follows the
+  // textarea's line break. No mirror text stays mounted after measurement.
+  if (highlight) mirror.append(input.value.slice(end, end + 256));
   document.body.append(mirror);
-  input.scrollTop = Math.max(0, marker.offsetTop - input.clientHeight / 3);
-  if (input.wrap === "off")
-    input.scrollLeft = Math.max(0, marker.offsetLeft - input.clientWidth / 3);
+  // A resize can rewrap hundreds of lines above the hit. Leave a visible
+  // selection in place, but bring it back if the reflow pushed it offscreen.
+  if (
+    center ||
+    marker.offsetTop + marker.offsetHeight <= input.scrollTop ||
+    marker.offsetTop >= input.scrollTop + input.clientHeight
+  ) {
+    input.scrollTop = Math.max(0, marker.offsetTop - input.clientHeight / 3);
+    if (input.wrap === "off")
+      input.scrollLeft = Math.max(0, marker.offsetLeft - input.clientWidth / 3);
+  }
+  if (highlight) {
+    // WebKit stops painting the native selection when Find takes focus.
+    // Keep just the rectangles, including each fragment of a wrapped hit.
+    const origin = mirror.getBoundingClientRect();
+    highlight.replaceChildren(
+      ...Array.from(marker.getClientRects(), (rect) => {
+        const piece = document.createElement("span");
+        Object.assign(piece.style, {
+          left: `${(rect.left - origin.left) / zoom}px`,
+          top: `${(rect.top - origin.top) / zoom}px`,
+          width: `${rect.width / zoom}px`,
+          height: `${rect.height / zoom}px`,
+        });
+        return piece;
+      }),
+    );
+    alignTextareaHighlight(input, highlight);
+  }
   mirror.remove();
+}
+
+function alignTextareaHighlight(input: HTMLTextAreaElement, highlight: HTMLElement) {
+  highlight.style.transform = `translate(${-input.scrollLeft}px, ${-input.scrollTop}px)`;
 }
 
 interface EditState {
@@ -212,7 +258,7 @@ interface Props {
   textSize: number;
   smartQuotes: boolean;
   themeKey: string;
-  findOpen: boolean;
+  findRequest: number;
   onCloseFind(): void;
   onSession(session: SessionState): void;
   onDocument(session: SessionState, status: string): void | Promise<void>;
@@ -383,7 +429,10 @@ function Viewer({
     const target = rendered.current;
     if (!target || type !== "md") return;
     const diagrams = [...target.querySelectorAll<HTMLElement>("[data-mermaid-diagram]")].filter(
-      (node) => !node.querySelector("svg") && node.getAttribute("aria-busy") !== "true",
+      (node) =>
+        !node.classList.contains("mermaid-error") &&
+        !node.querySelector("svg") &&
+        node.getAttribute("aria-busy") !== "true",
     );
     if (!diagrams.length) return;
     for (const node of diagrams) node.setAttribute("aria-busy", "true");
@@ -483,7 +532,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       textSize,
       smartQuotes,
       themeKey,
-      findOpen,
+      findRequest,
       onCloseFind,
       onSession,
       onDocument,
@@ -527,8 +576,12 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         return undefined;
       }
     });
+    const findOpen = findRequest > 0;
     const [findQuery, setFindQuery] = useState("");
     const [findInfo, setFindInfo] = useState("");
+    const [matchCase, setMatchCase] = useState(false);
+    const textareaHighlight = useRef<HTMLDivElement>(null);
+    const findInPreview = useRef(false);
     const previewHit = useRef<SourceLocation>(undefined);
     const copyText = useCopyText(onStatus);
     const reportCopy = useCopyFeedback();
@@ -640,7 +693,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
       ((type === "md" && extension !== "mdx") ||
         (type === "text" && (!note?.path || extension === "txt")));
     const readOnly = isReadOnly(type);
-    useEffect(() => {
+    useLayoutEffect(() => {
       // The first keystroke belongs to the newly opened document. Otherwise
       // WebKit's Select All copies the toolbar, gutters and only mounted lines.
       const input = editor.current ?? sourceReader.current;
@@ -825,6 +878,23 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
         clear();
       };
     }, [findOpen, viewMode]);
+
+    useLayoutEffect(() => {
+      const input = editor.current;
+      const layer = textareaHighlight.current;
+      if (!layer || !(input instanceof HTMLTextAreaElement)) return;
+      const resize = new ResizeObserver(() => {
+        if (layer.childElementCount)
+          revealWrappedTextareaPosition(input, input.selectionStart, layer, false);
+      });
+      resize.observe(input);
+      const align = () => alignTextareaHighlight(input, layer);
+      input.addEventListener("scroll", align);
+      return () => {
+        input.removeEventListener("scroll", align);
+        resize.disconnect();
+      };
+    }, [findOpen, textSize, viewMode]);
 
     const saveSourcePosition = useCallback(() => {
       const top = sourceReader.current?.scrollTopForRestore;
@@ -1216,11 +1286,12 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
     );
 
     const findNext = useCallback(
-      (query: string, backward = false, refine = false) => {
+      (query: string, backward = false, refine = false, exact = matchCase) => {
+        textareaHighlight.current?.replaceChildren();
         const input = sourceReader.current ?? editor.current;
         const preview = renderedPreview();
-        if (!input && preview) {
-          const result = findPreview(preview, query, backward, refine, previewHit.current);
+        if (preview && (!input || findInPreview.current)) {
+          const result = findPreview(preview, query, backward, refine, previewHit.current, exact);
           previewHit.current = result.match;
           setFindInfo(
             !query ? "" : result.count ? `${result.index + 1} of ${result.count}` : "No matches",
@@ -1240,21 +1311,24 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
             : typeof value === "string"
               ? value.replace(/\r\n?/g, "\n")
               : value.toString();
-        const match = findText(text, query, from, backward);
+        const match = findText(text, query, from, backward, exact);
         if (!match.count) {
           setFindInfo("No matches");
           return { index: 0, count: 0 };
         }
-        input.setSelectionRange(match.position, match.position + query.length);
+        const end = match.position + query.length;
+        const reveal =
+          !refine || input.selectionStart !== match.position || input.selectionEnd !== end;
+        if (reveal) input.setSelectionRange(match.position, end);
         if (input instanceof HTMLTextAreaElement) {
-          revealWrappedTextareaPosition(input, match.position);
-        } else {
+          revealWrappedTextareaPosition(input, match.position, textareaHighlight.current, reveal);
+        } else if (reveal) {
           input.revealSelection?.();
         }
         setFindInfo(`${match.index + 1} of ${match.count}`);
         return { index: match.index, count: match.count };
       },
-      [readerValue],
+      [matchCase, readerValue],
     );
 
     const acceptSavedSession = useCallback(
@@ -1621,19 +1695,53 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
           )}
           {findOpen && !(showViewer && type === "md" && isTaskDocument(content)) && (
             <FindBar
+              request={findRequest}
               query={findQuery}
               status={findInfo}
               disabled={readOnly}
-              onChange={(query) => {
+              caseSensitive={matchCase}
+              readSelection={() => {
+                const preview = renderedPreview();
+                previewHit.current = undefined;
+                CSS.highlights?.delete("quillpane-find");
+                textareaHighlight.current?.replaceChildren();
+                findInPreview.current = false;
+                if (preview) {
+                  const text = selectedPreviewText(preview, window.getSelection());
+                  // A phrase selected across Markdown formatting may only
+                  // exist as contiguous text in the rendered pane.
+                  if (text || viewMode !== "split" || splitSide.current === "viewer") {
+                    findInPreview.current = true;
+                    return text;
+                  }
+                }
+                const input = sourceReader.current ?? editor.current;
+                if (!input || input.selectionEnd - input.selectionStart > FIND_SELECTION_LIMIT)
+                  return "";
+                return input instanceof HTMLTextAreaElement
+                  ? input.value.slice(input.selectionStart, input.selectionEnd)
+                  : (input.readSelection?.() ?? "");
+              }}
+              onMatchCase={(enabled) => {
+                setMatchCase(enabled);
+                findNext(findQuery, false, true, enabled);
+              }}
+              onChange={(query, fromSelection) => {
+                if (fromSelection && !query) {
+                  setFindInfo("");
+                  return;
+                }
                 setFindQuery(query);
                 findNext(query, false, true);
               }}
               onFind={(backward) => findNext(findQuery, backward)}
               onClose={() => {
                 onCloseFind();
-                (editor.current ?? sourceReader.current ?? viewer.current)?.focus();
-                const preview = renderedPreview();
-                if (preview && previewHit.current) selectPreview(preview, previewHit.current);
+                if (findInPreview.current) {
+                  viewer.current?.focus({ preventScroll: true });
+                  const preview = renderedPreview();
+                  if (preview && previewHit.current) selectPreview(preview, previewHit.current);
+                } else (editor.current ?? sourceReader.current)?.focus();
               }}
             />
           )}
@@ -1697,6 +1805,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                     style={{ tabSize: 4, fontSize: textSize }}
                     onScroll={() => scrollPane("editor")}
                     onKeyUp={savePosition}
+                    onFocus={() => textareaHighlight.current?.replaceChildren()}
                     onCopy={copyMarkdown}
                     onCut={copyMarkdown}
                     onSelect={(event) => {
@@ -1784,6 +1893,9 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                     }}
                   />
                 )}
+                {findOpen && !useCodeEditor && (
+                  <div ref={textareaHighlight} className="textarea-find" aria-hidden="true" />
+                )}
               </div>
             )}
             {viewMode === "split" && (
@@ -1849,7 +1961,7 @@ export const DocumentWorkspace = forwardRef<DocumentWorkspaceHandle, Props>(
                     textSize={textSize}
                     readOnly
                     getInitialPosition={getReaderPosition}
-                    wrap={type === "text"}
+                    wrap={type === "text" || type === "md"}
                     jsonAction={jsonAction}
                     snapshot={editorSnapshot}
                     onCopy={() =>

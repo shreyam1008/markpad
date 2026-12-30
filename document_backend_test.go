@@ -445,6 +445,13 @@ func TestDiscardNoteCleanup(t *testing.T) {
 		if err != nil || string(disk) != "disk version" {
 			t.Fatalf("saved file = %q, %v", disk, err)
 		}
+
+		if _, err := app.OpenPathFromBookmark(path); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := app.GetActiveContent(); err != nil || got != "disk version" {
+			t.Fatalf("reopened file = %q, %v", got, err)
+		}
 	})
 }
 

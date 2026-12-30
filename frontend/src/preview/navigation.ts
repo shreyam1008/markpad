@@ -1,5 +1,5 @@
 import { headingID, outlineFromMarkdown } from "../workspace/documents";
-import { findText } from "./text-blocks";
+import { FIND_SELECTION_LIMIT, findText } from "./text-blocks";
 
 type Position = { anchor: number; head: number };
 
@@ -248,21 +248,58 @@ export function selectPreview(root: HTMLElement, { anchor, head }: Position, fin
   }
 }
 
+// Count only the selected text nodes. Select All on a long preview should
+// never build a string containing the whole document just to open Find.
+export function selectedPreviewText(root: HTMLElement, selection: Selection | null) {
+  if (!selection?.rangeCount || selection.isCollapsed) return "";
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return "";
+  if (
+    range.startContainer === range.endContainer &&
+    range.startContainer.nodeType === Node.TEXT_NODE
+  ) {
+    return range.endOffset - range.startOffset <= FIND_SELECTION_LIMIT ? range.toString() : "";
+  }
+  const walker = root.ownerDocument.createTreeWalker(
+    range.commonAncestorContainer,
+    NodeFilter.SHOW_TEXT,
+  );
+  let length = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!range.intersectsNode(node)) {
+      if (length) break;
+      continue;
+    }
+    const start = range.startContainer === node ? range.startOffset : 0;
+    const end = range.endContainer === node ? range.endOffset : (node.nodeValue?.length ?? 0);
+    length += end - start;
+    if (length > FIND_SELECTION_LIMIT) return "";
+  }
+  return range.toString();
+}
+
 export function findPreview(
   root: HTMLElement,
   query: string,
   backward: boolean,
   refine: boolean,
   last?: Position,
+  caseSensitive = false,
 ) {
   const { anchor, head } = last ??
     previewOffsets(root, window.getSelection()) ?? { anchor: 0, head: 0 };
   const after = backward || refine ? Math.min(anchor, head) : Math.max(anchor, head);
-  const result = findText(root.textContent ?? "", query, after, backward);
-  const match = result.count
-    ? { anchor: result.position, head: result.position + query.length }
-    : undefined;
-  if (match) selectPreview(root, match, true);
-  else CSS.highlights?.delete("quillpane-find");
+  const result = findText(root.textContent ?? "", query, after, backward, caseSensitive);
+  let match: Position | undefined;
+  if (result.count) {
+    const end = result.position + query.length;
+    // Opening Find on a backward selection must keep the active end when
+    // Escape returns to the same text.
+    match =
+      refine && head === result.position && anchor === end
+        ? { anchor, head }
+        : { anchor: result.position, head: end };
+    selectPreview(root, match, true);
+  } else CSS.highlights?.delete("quillpane-find");
   return { ...result, match };
 }

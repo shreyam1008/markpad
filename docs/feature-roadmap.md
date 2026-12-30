@@ -1,23 +1,24 @@
 # Quillpane feature roadmap
 
-Updated for v0.15.6 on 2026-12-30. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
+Updated for v0.15.7 on 2026-12-30. Help is visible in the title bar and Settings, with installed/latest versions and checksum-verified installer downloads. GitHub, Snap, MSIX, APT and desktop packages share a release tag. Store publication still requires the respective account credentials and certification. GitHub issues are the live cards; this document explains why they are ordered this way.
 
-## Desktop baseline — v0.15.6
+## Desktop baseline — v0.15.7
 
 Quillpane (formerly Markpad) is a local Markdown notepad for individual files:
 
 - Plain local files plus autosaved recovery drafts and bounded saved-version history.
 - Markdown task files with List, Board, Calendar, movable/collapsible workflow columns, tags, due dates and times, editable OKLCH colors, highlighted search, context actions, and recoverable task Trash. See [task guide](tasks.md) and [visual verification](tasks-release-design-2026-09.md).
-- Markdown Editor, Split, rendered Preview and read-only Source; numbered Editor and Viewer for TXT and JSON, with undoable formatting or display-only indentation for JSON.
+- Markdown Editor, Split and Preview on the toolbar, with read-only raw Markdown under More. Numbered Editor and Viewer for TXT and JSON, with undoable formatting or display-only indentation for JSON.
+- Find from selection, Match case, line and column jumps, recently closed saved files and searchable keyboard shortcuts.
 - Visible multiline selections, copy feedback, shared positions across views, rendered Markdown Find, block indentation and recent tab Undo.
 - The document bar holds file actions and Markdown formatting. The status bar holds page controls, selection copying, line navigation and zoom.
 - Local image preview and operating-system PDF handoff.
 - Modern GFM, safe lazy Mermaid diagrams, and relative Markdown images resolved beside saved notes through a bounded native reader.
 - `Ctrl+P` fuzzy navigation, current-file search, synchronized Split scrolling, and a detailed Help tour.
 - Continuous large-file previews with page, line and file-end navigation, wider scrollbars, and text zoom that keeps your place. Editable source and eligible previews highlight and fold JSON, JSONC, Markdown, YAML, TOML, JavaScript, and TypeScript. See [the source reading measurements](performance-source-editor-2026-12.md).
-- A strict semantic design system, custom Wails chrome, system/light/dark modes, five color themes, and one live keyboard catalog.
+- A strict semantic design system, custom Wails chrome, system/light/dark modes, six color themes, and one live keyboard catalog.
 - External-change protection, confirmed disk deletion, and ordinary Save As for recovery drafts.
-- Wails 3 with the existing system webview, preferences and plain-file storage.
+- Wails 3.2 with the existing system webview, preferences and plain-file storage. Bun 1.5 handles strict TypeScript checks, linting, formatting, tests and bundling.
 
 Data remains plain files. Folder workspaces and their scanner/search/filing commands were removed at the owner's request in 0.13.6. Folder-based ideas below are deferred pending a new product decision.
 

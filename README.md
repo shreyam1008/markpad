@@ -53,7 +53,7 @@ On Apple silicon, download `Markpad.dmg` from [Releases](https://github.com/shre
 ### Build from source
 
 ```sh
-# Prerequisites: Go 1.27.4+ and Bun 1.4.5
+# Prerequisites: Go 1.27.5+ and Bun 1.5.0
 
 # Linux: also install WebKit2GTK
 sudo apt-get install libgtk-3-dev libwebkit2gtk-4.1-dev
@@ -63,22 +63,26 @@ make build
 ./dist/markpad
 ```
 
-The release binary embeds the compiled frontend and runs it in the system webview. Linux builds use Wails 3's `gtk3` tag with WebKitGTK 4.1.
+The release binary embeds the compiled frontend and runs it in the system webview. Linux builds use Wails 3.2's `gtk3` tag with WebKitGTK 4.1. `make check` uses Bun 1.5's built-in TypeScript checker, linter and formatter. See the [build and runtime measurements](BUNDLE_BUDGET.md#quillpane-0157-2026-12-30).
 
 ## What It Does
+
+**[0.15.7 · Finding your place](TODO.md#0157--finding-your-place)** brings
+selected-text Find, Match case, `line:column` navigation and searchable shortcuts.
+To read the original Markdown with line numbers, choose **More → View raw Markdown (read-only)**.
 
 - **Guided tour** — Help → Tour walks through 16 steps using bundled Driver.js
 - **Synchronized Split** — Editor and preview follow the same reading progress, with an off switch
 - **File symbols and colors** — Distinct icons, extensions, and theme-aware colors identify file families
 - **Single instance** — Only one window. Opening another file adds it to the existing window
-- **Fast file switching** — `Ctrl+P` fuzzy-searches open files and actions
+- **Fast file switching** — `Ctrl+P` searches open files and actions. `Ctrl+Shift+T` reopens the last saved file you closed
 - **Explicit file actions** — Open and save individual notes; permanent saved-file deletion warns before removing the file and any unsaved edits
 - **Safe shared-file editing** — Saving pauses if another app changed, replaced, or deleted the source; reload preserves the Quillpane draft in history
 - **Open anything** — Markdown, text, code, config, logs, PDFs, images, ebooks, office docs, archives
 - **PDF handoff** — PDFs open in the operating system's default viewer without bundling a PDF engine
 - **Image preview** — Inline image display for PNG, JPG, GIF, WebP, BMP, etc.
 - **Relative Markdown images** — Saved notes resolve local image paths beside the `.md` file through a bounded native reader
-- **Document modes** — Markdown has Editor, Split, Preview, and Source. Plain text and code have Editor and Viewer. PDFs use the OS viewer, images show inline, and other binary files get info cards
+- **Document modes** — Markdown has Editor, Split and Preview. Plain text and code have Editor and Viewer. PDFs use the OS viewer, images show inline, and other binary files get info cards
 - **Pick up where you clicked** — [Carry the selection into Editor](docs/behavior.md#selecting-copying-and-changing-views), jump to a line with `Ctrl/Cmd+G`, or copy without line numbers and see a confirmation
 - **Real code editing** — CodeMirror provides incremental language-aware editing, line numbers, bracket matching, and bounded undo history
 - **Responsive source viewers** — Markdown and plain text wrap safely; long code lines stay inside their own local scroll region
@@ -89,14 +93,14 @@ The release binary embeds the compiled frontend and runs it in the system webvie
 - **Sidebar** — Favorites / Open / Recent sections. Star on left, close on right. Collapse sections, drag-and-drop reorder
 - **Sidebar Outline** — Real-time markdown Table of Contents outline that scroll-syncs the editor and viewer panes
 - **Rich right-click** — Star, File Info, Open Folder, Copy Path, Close, Delete
-- **File info** — Click (i) in the title bar for name, path, size, type, modified date, and Open Folder
+- **File info** — Choose **More → File information** for the name, path, size, type, modified date, and Open Folder
 - **Format menu** — Open it in Markdown Editor or Split for bold, italic, headings, code, links, images, lists, tables and blockquotes
 - **Auto-list continuation** — Enter continues bullets, numbered lists, task lists. Empty prefix ends the list
-- **Find** — `Ctrl+F` with wrap-around
+- **Find** — Select a word and press `Ctrl+F` to find it. Use **Aa** to match case. Large-file previews always match case
 - **Autosaved drafts** — Unsaved work survives app close
-- **Status bar** — Page controls, Copy selection, text zoom and file statistics. In numbered views, click the line and column to jump
+- **Status bar** — Page controls, Copy selection, text zoom and file statistics. In numbered editors, click the position and type `12:4` to jump to line 12, column 4
 - **In-app changelog** — Help > Changelog shows version history
-- **Themes and settings** — Light, dark, system, five color themes, interface scale, reduced motion, and a single keyboard catalog
+- **Themes and settings** — Light, dark, system, six color themes, interface scale and reduced motion. Search **Settings → Keyboard** by command name or key combination
 - **Smart quotes** — Enable English curly quotes and apostrophes in Settings → Writing
 
 ## A small planner, when you need one
@@ -120,7 +124,7 @@ Quillpane stays lightweight by treating file families differently:
 
 | Family | Behavior |
 |--------|----------|
-| Markdown | Editor, Split, Preview, read-only Source, Format menu |
+| Markdown | Editor, Split, Preview, Format menu and read-only raw Markdown under More |
 | Code/config | Editor and read-only Viewer with offline highlighting for supported formats |
 | Text/logs | Numbered Editor and read-only Viewer with line jumps and text zoom |
 | PDF | Read-only handoff to the operating system PDF viewer |
@@ -147,8 +151,8 @@ Settled process-tree memory (PSS) went from **205.4 to 193.9 MiB**. One
 **Since v0.15.3.** Eligible buffered previews and source editors
 highlight and fold JSON, JSONC, Markdown, YAML, TOML, JavaScript, and TypeScript
 offline. CodeMirror parses incrementally; strict JSON previews keep the
-validated Go fold ranges. Ordinary Markdown also gains a read-only **Source**
-view alongside Editor, Split, and Preview. A shared cache with an estimated
+validated Go fold ranges. The original Markdown **Source** view is now
+**More → View raw Markdown**. A shared cache with an estimated
 16 MiB budget retains one buffered layout per file and evicts the least recently
 used layouts first. Go checks the file's revision, metadata, and SHA-256
 before reuse; a hit skips repeated formatting, transfer, and decoding. Eligible
@@ -194,6 +198,7 @@ JavaScript grammar on a full parse of the fixture: 46.51 ms versus 102.96 ms.
 
 | Version | Name | Highlights |
 |---------|------|------------|
+| 0.15.7 | Finding your place | A three-button Markdown toolbar, Find from selection, Match case, line and column jumps, reopen closed files and searchable shortcuts |
 | 0.15.6 | More room to read | Compact document and status bars, read-only selection, floating Find and stable Markdown views |
 | 0.15.5 | Selection and editing | Shared positions, copy feedback, faster large-file typing, Markdown block indentation, recent tab Undo and draft recovery fixes |
 | 0.15.4 | Text and JSON views | Numbered Editor and read-only Viewer, independent reading positions, undoable JSON formatting, and display-only indentation |
@@ -242,14 +247,16 @@ Quillpane exists because many "lightweight" editors ship a browser engine. This 
 |----------|--------|
 | `Ctrl+N` | New note |
 | `Ctrl+O` | Open file |
+| `Ctrl+W` / `Ctrl+Shift+T` | Close file / reopen a closed saved file |
 | `Ctrl+S` | Save |
 | `Ctrl+Shift+S` | Save As |
-| `Ctrl+Shift+E` | Cycle view |
+| `Ctrl+Shift+E` | Cycle toolbar views (Editor → Split → Preview in Markdown) |
 | `Ctrl+Shift+B` | Toggle sidebar |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Interface scale up / down / reset |
 | `Ctrl+scroll` / `Ctrl+Alt+=` / `Ctrl+Alt+-` / `Ctrl+Alt+0` | Text zoom / reset |
 | `Ctrl+H` | Version history |
-| `Ctrl+F` | Find |
+| `Ctrl+F` | Find in file, starting with selected text |
+| `Ctrl+G` | Go to line or `line:column` in numbered views (line only for disk-backed previews) |
 | `Ctrl+P` | Find files and actions |
 | `Ctrl+B/I/K` | Bold / Italic / Link |
 | `Ctrl+Del` | Delete current file or draft (with confirmation) |

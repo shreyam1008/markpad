@@ -4,12 +4,16 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import struct
 import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
 version = re.search(r'^const Version = "([0-9.]+)"', (root / 'main.go').read_text(encoding="utf-8"), re.M)[1]
 tag = os.environ.get('RELEASE_TAG', 'v' + version)
 assert tag == 'v' + version, f'Tag {tag} differs from application {version}'
+guide = (root / 'packaging/PACKAGING.md').read_text(encoding="utf-8")
+for entry in (f'Release target: {tag}', f'markpad_{version}_amd64.deb', f'quillpane_{version}_amd64.snap'):
+    assert entry in guide, f'Update packaging/PACKAGING.md: {entry}'
 assert json.loads((root / 'frontend/package.json').read_text(encoding="utf-8"))['version'] == version
 assert f'VERSION = "{version}"' in (root / 'frontend/src/brand.ts').read_text(encoding="utf-8")
 with (root / 'packaging/macos/Info.plist').open('rb') as file:
@@ -19,6 +23,14 @@ assert plist['CFBundleVersion'] == version
 manifest = ET.parse(root / 'packaging/windows/store/AppxManifest.xml')
 identity = manifest.getroot().find('{http://schemas.microsoft.com/appx/manifest/foundation/windows10}Identity')
 assert identity.attrib['Version'] == version + '.0'
+# The checked-in COFF objects also supply the version for plain `go build`.
+# VS_FIXEDFILEINFO stores each version as two DWORDs (major.minor, patch.0).
+major, minor, patch = map(int, version.split('.'))
+version_words = (major << 16 | minor, patch << 16)
+fixed_info = struct.pack('<6I', 0xFEEF04BD, 0x10000, *version_words, *version_words)
+for arch in ('amd64', 'arm64'):
+    resource = root / f'rsrc_windows_{arch}.syso'
+    assert fixed_info in resource.read_bytes(), f'Regenerate {resource.name} using docs/releasing.md'
 website = (root / 'docs/index.html').read_text(encoding="utf-8")
 windows_guide = (root / 'docs/markdown-editor-windows/index.html').read_text(encoding="utf-8")
 assert f'"softwareVersion": "{version}"' in website

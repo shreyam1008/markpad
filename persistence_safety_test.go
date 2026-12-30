@@ -11,6 +11,22 @@ import (
 	"markpad/internal/session"
 )
 
+func BenchmarkSnapshot(b *testing.B) {
+	store, err := session.NewStoreAt(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	line := "    {\"value\":\"" + strings.Repeat("a", 512) + "\"},\n"
+	content := strings.Repeat(line, maxEditableFileSize/len(line))
+	b.ReportAllocs()
+	b.SetBytes(int64(len(content)))
+	for b.Loop() {
+		if err := store.SaveSnapshot("doc", content, "open"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestRestoreVersionSnapshotsImmediatePreRestoreContent(t *testing.T) {
 	store, err := session.NewStoreAt(t.TempDir())
 	if err != nil {

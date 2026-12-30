@@ -4,7 +4,16 @@ import { foldable, syntaxTree } from "@codemirror/language";
 import { EditorState, Text } from "@codemirror/state";
 
 import { languageKeyForPath, loadCodeLanguage } from "../src/components/CodeEditor";
-import { markdownBlocksFit } from "../src/workspace/source-editor";
+import { markdownBlocksFit, parseLineJump } from "../src/workspace/source-editor";
+
+test("Go to line accepts positive, one-based coordinates only where columns are available", () => {
+  expect(parseLineJump(" 42:07 ", true)).toEqual({ line: 42, column: 7 });
+  expect(parseLineJump("42", false)).toEqual({ line: 42, column: 1 });
+  expect(parseLineJump("12:4", false)).toBeUndefined();
+  for (const value of ["0", "", "1:0", "2:", "1.5", "-1:1", ":4", "1:2:3", "1:9007199254740992"]) {
+    expect(parseLineJump(value, true)).toBeUndefined();
+  }
+});
 
 async function parsed(path: string, doc: string) {
   const extension = await loadCodeLanguage(path);

@@ -81,6 +81,7 @@ import {
   fileType,
   formatBytes,
   isReadOnly,
+  toolbarViews,
   viewLabel,
 } from "./workspace/documents";
 import type { SourceLocation } from "./workspace/source-editor";
@@ -211,6 +212,14 @@ function ModalLayer({
     title = "Changelog";
     body = (
       <div className="space-y-3">
+        <section>
+          <h3 className="font-bold">0.15.7 · Finding your place</h3>
+          <p>
+            Select text to start Find, match case, or jump to a line and column like 12:4. Reopen
+            closed files from More and search shortcuts in Settings. Markdown keeps Editor, Split
+            and Preview on the toolbar. For the old Source view, choose More → View raw Markdown.
+          </p>
+        </section>
         <section>
           <h3 className="font-bold">0.15.6 · More room to read</h3>
           <p>
@@ -477,22 +486,22 @@ function useShortcutRunner(actions: AppActions) {
 
 function App() {
   const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState);
-  const previewMemory = useRef(new Map<string, TextPreviewMemory>());
+  const [previewMemory] = useState(() => new Map<string, TextPreviewMemory>());
   const [previewCache] = useState(() => new TextPreviewCache());
   const [positions] = useState(() => new Map<string, DocumentPosition>());
   useEffect(() => {
     const open = new Set(
       state.session.notes.filter((note) => note.previewOnly).map((note) => note.id),
     );
-    for (const id of previewMemory.current.keys()) {
-      if (!open.has(id)) previewMemory.current.delete(id);
+    for (const id of previewMemory.keys()) {
+      if (!open.has(id)) previewMemory.delete(id);
     }
     previewCache.retain(open);
     const allOpen = new Set(state.session.notes.map((note) => note.id));
     for (const id of positions.keys()) {
       if (!allOpen.has(id)) positions.delete(id);
     }
-  }, [positions, previewCache, state.session.notes]);
+  }, [positions, previewCache, previewMemory, state.session.notes]);
   const [startupError, setStartupError] = useState("");
   const [openError, setOpenError] = useState("");
   const [activeDirty, setActiveDirty] = useState(false);
@@ -511,7 +520,10 @@ function App() {
   const [tourOpen, setTourOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [storagePath, setStoragePath] = useState("Available in the desktop app");
-  const [findOpen, setFindOpen] = useState(false);
+  // A second Find from the document should pick up a new selection, even
+  // when the bar is already open. Zero means the bar is closed.
+  const [findRequest, setFindRequest] = useState(0);
+  const closeFind = useCallback(() => setFindRequest(0), []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteScope, setPaletteScope] = useState<PaletteScope>("all");
   const [modal, setModal] = useState<Modal>();
@@ -539,15 +551,15 @@ function App() {
     [active, activeDirty],
   );
   const activeType = fileType(active?.path, active?.kind);
-  const modes = availableViews(activeType, active);
+  const modes = useMemo(() => availableViews(activeType, active), [activeType, active]);
+  const primaryModes = toolbarViews(modes);
+  const rawMarkdown = state.viewMode === "source";
   const readOnly = !!active?.previewOnly || isReadOnly(activeType);
-  const reading =
-    readOnly || state.viewMode === "source" || (state.viewMode === "viewer" && !active?.taskBoard);
+  const canFind = !isReadOnly(activeType) || !!active?.previewOnly;
+  const reading = readOnly || rawMarkdown || (state.viewMode === "viewer" && !active?.taskBoard);
   const showSave = !readOnly && (!reading || activeDirty || !active?.path);
   const canUndoInView =
-    !readOnly &&
-    state.viewMode !== "source" &&
-    (activeType === "md" || state.viewMode === "markdown");
+    !readOnly && !rawMarkdown && (activeType === "md" || state.viewMode === "markdown");
   const displaySession = useMemo<SessionState>(
     () => ({
       ...state.session,
@@ -565,23 +577,22 @@ function App() {
     setModal(next);
   }, []);
   const showFind = useCallback(() => {
+    if (!canFind) return;
     setPaletteOpen(false);
     setHistoryOpen(false);
     setSettingsOpen(false);
     setModal(undefined);
-    setFindOpen(true);
-    const input = document.querySelector<HTMLInputElement>("#find-bar input");
-    input?.focus();
-    input?.select();
-  }, []);
+    setFindRequest((request) => request + 1);
+  }, [canFind]);
   const focusLine = useCallback(() => {
     const input = document.querySelector<HTMLInputElement>(".source-line-jump input:enabled");
     if (!input) return;
+    closeFind();
     setSettingsOpen(false);
     setHistoryOpen(false);
     input.focus({ preventScroll: true });
     input.select();
-  }, []);
+  }, [closeFind]);
   const updateHistoryAvailability = useCallback((undo: boolean, redo: boolean) => {
     setUndoAvailable(undo);
     setRedoAvailable(redo);
@@ -601,11 +612,11 @@ function App() {
       const content = note?.previewOnly ? "" : await client.content(session.activeId);
       dispatch({ type: "document", session, content, location: locate?.(content) });
       setActiveDirty(note?.dirty ?? false);
-      setFindOpen(false);
+      closeFind();
       setOpenError("");
       if (status) setStatus(status);
     },
-    [setStatus],
+    [closeFind, setStatus],
   );
 
   // Reload and Restore replace the contents of an existing tab. Even a
@@ -696,12 +707,49 @@ function App() {
     async (path: string) => {
       try {
         await workspace.current?.flush();
+      } catch (error) {
+        // A failed recovery write must leave both documents available.
+        setOpenError(String(error));
+        return;
+      }
+      try {
         await loadDocument(await client.openPath(path), "File opened");
       } catch (error) {
         setOpenError(String(error));
+      } finally {
+        // Consume this path even if it moved or the backend resolved it
+        // to an alias of an already open file.
+        dispatch({ type: "forget-closed", path });
       }
     },
     [loadDocument],
+  );
+
+  const closedPath = state.recentlyClosed[0];
+  const reopening = useRef(false);
+  const reopen = useCallback(async () => {
+    if (reopening.current) return;
+    if (!closedPath) {
+      setStatus("No closed files to reopen");
+      return;
+    }
+    reopening.current = true;
+    try {
+      await openPath(closedPath);
+    } finally {
+      reopening.current = false;
+    }
+  }, [closedPath, openPath, setStatus]);
+
+  const openFolder = useCallback(
+    async (path: string) => {
+      try {
+        await client.openFolder(path);
+      } catch (error) {
+        setStatus(`Could not open folder: ${String(error)}`);
+      }
+    },
+    [setStatus],
   );
 
   const flushBeforeUpdate = useCallback(async () => {
@@ -713,39 +761,45 @@ function App() {
     setSettingsOpen(false);
     setHistoryOpen(false);
     setPaletteOpen(false);
-    setFindOpen(false);
+    closeFind();
     setContextMenu(undefined);
     setTourOpen(true);
-  }, []);
+  }, [closeFind]);
 
-  const showPalette = useCallback((scope: PaletteScope) => {
-    setFindOpen(false);
-    setHistoryOpen(false);
-    setSettingsOpen(false);
-    setModal(undefined);
-    setPaletteScope(scope);
-    setPaletteOpen(true);
-  }, []);
+  const showPalette = useCallback(
+    (scope: PaletteScope) => {
+      closeFind();
+      setHistoryOpen(false);
+      setSettingsOpen(false);
+      setModal(undefined);
+      setPaletteScope(scope);
+      setPaletteOpen(true);
+    },
+    [closeFind],
+  );
 
   const toggleHistory = useCallback(() => {
-    setFindOpen(false);
+    closeFind();
     setPaletteOpen(false);
     setModal(undefined);
     setSettingsOpen(false);
     setHistoryOpen((value) => !value);
-  }, []);
+  }, [closeFind]);
 
   const quitAttempt = useRef(0);
-  const showQuitDialog = useCallback((dirtyCount: number) => {
-    setFindOpen(false);
-    setPaletteOpen(false);
-    setSettingsOpen(false);
-    setModal(undefined);
-    setContextMenu(undefined);
-    setCloseCandidate(undefined);
-    setDeleteTarget(undefined);
-    setQuitDirtyCount(Math.max(1, Math.trunc(dirtyCount)));
-  }, []);
+  const showQuitDialog = useCallback(
+    (dirtyCount: number) => {
+      closeFind();
+      setPaletteOpen(false);
+      setSettingsOpen(false);
+      setModal(undefined);
+      setContextMenu(undefined);
+      setCloseCandidate(undefined);
+      setDeleteTarget(undefined);
+      setQuitDirtyCount(Math.max(1, Math.trunc(dirtyCount)));
+    },
+    [closeFind],
+  );
 
   const cancelQuit = useCallback(() => {
     quitAttempt.current++;
@@ -771,7 +825,7 @@ function App() {
   );
 
   const showPreferences = useCallback(async () => {
-    setFindOpen(false);
+    closeFind();
     setPaletteOpen(false);
     setHistoryOpen(false);
     setModal(undefined);
@@ -782,18 +836,18 @@ function App() {
     } catch {
       // The browser preview intentionally runs without the Wails desktop API.
     }
-  }, [storagePath]);
+  }, [closeFind, storagePath]);
 
   const chooseView = useCallback(
     (mode: ViewMode) => {
       if (!active || !availableViews(fileType(active.path, active.kind), active).includes(mode))
         return;
       workspace.current?.rememberReadingPosition(mode);
-      setFindOpen(false);
+      closeFind();
       dispatch({ type: "view", mode });
       void client.setView(active.id, mode);
     },
-    [active],
+    [active, closeFind],
   );
 
   const cycleDocument = useCallback(
@@ -805,6 +859,12 @@ function App() {
     },
     [activate, state.session],
   );
+
+  const closeNote = useCallback(async (id: string, discard = false) => {
+    const session = await (discard ? client.discard(id) : client.close(id));
+    if (!session.notes.some((note) => note.id === id)) dispatch({ type: "closed", id });
+    return session;
+  }, []);
 
   const requestClose = useCallback(
     (note?: NoteInfo) => {
@@ -820,7 +880,7 @@ function App() {
         // Undo can have returned to the saved text before the debounced
         // recovery write clears the native dirty flag.
         if (isActive) await workspace.current?.flush();
-        const session = await client.close(note.id);
+        const session = await closeNote(note.id);
         // A field may have committed during flush. Native close refuses a
         // dirty note, so show the prompt for that newly unsaved document.
         const remaining = session.notes.find((item) => item.id === note.id);
@@ -829,7 +889,15 @@ function App() {
         else acceptSession(session);
       })().catch((error) => setStatus(`Could not close file: ${String(error)}`));
     },
-    [acceptSession, activate, activeDirty, loadDocument, setStatus, state.session.activeId],
+    [
+      acceptSession,
+      activate,
+      activeDirty,
+      closeNote,
+      loadDocument,
+      setStatus,
+      state.session.activeId,
+    ],
   );
 
   const requestDeleteNote = useCallback(
@@ -985,11 +1053,48 @@ function App() {
       { id: "file.new-json", title: "New JSON file", category: "File", run: () => create("json") },
       { id: "file.new-yaml", title: "New YAML file", category: "File", run: () => create("yaml") },
       {
+        id: "file.new-tasks",
+        title: "New task board",
+        category: "File",
+        run: () => create("tasks"),
+      },
+      {
         id: "file.open",
         title: "Open file",
         category: "File",
         shortcut: shortcutLabel("file.open"),
         run: open,
+      },
+      {
+        id: "file.reopen",
+        title: "Reopen closed file",
+        category: "File",
+        shortcut: shortcutLabel("file.reopen"),
+        enabled: !!closedPath,
+        keywords: ["restore", "tab", "last"],
+        run: reopen,
+      },
+      {
+        id: "file.copy-path",
+        title: "Copy file path",
+        category: "File",
+        enabled: !!active?.path,
+        run: () => (active?.path ? copyText(active.path, "Copied file path") : undefined),
+      },
+      {
+        id: "file.folder",
+        title: "Open containing folder",
+        category: "File",
+        keywords: ["reveal", "finder", "explorer"],
+        enabled: !!active?.path,
+        run: () => (active?.path ? openFolder(active.path) : undefined),
+      },
+      {
+        id: "file.info",
+        title: "File information",
+        category: "File",
+        enabled: !!active,
+        run: () => showInfo(),
       },
       {
         id: "file.save",
@@ -1049,11 +1154,23 @@ function App() {
       },
       {
         id: "view.preview",
-        title: activeType === "md" ? "Show preview" : "Show viewer",
+        title: active?.taskBoard
+          ? "Show tasks"
+          : activeType === "md"
+            ? "Show preview"
+            : "Show viewer",
         category: "View",
         shortcut: shortcutLabel("view.preview"),
         enabled: modes.includes("viewer"),
         run: () => chooseView("viewer"),
+      },
+      {
+        id: "view.source",
+        title: "View raw Markdown (read-only)",
+        keywords: ["source", "line numbers", "syntax"],
+        category: "View",
+        enabled: modes.includes("source"),
+        run: () => chooseView("source"),
       },
       {
         id: "view.sidebar",
@@ -1075,17 +1192,17 @@ function App() {
         title: "Find in file",
         category: "Edit",
         shortcut: shortcutLabel("navigation.find"),
-        enabled: !readOnly || !!active?.previewOnly,
+        enabled: canFind,
         run: showFind,
       },
       {
         id: "navigation.line",
         title: "Go to line",
+        keywords: ["column", "jump"],
         category: "Edit",
         shortcut: shortcutLabel("navigation.line"),
         enabled: paletteOpen && !!document.querySelector(".source-line-jump input:enabled"),
-        // The document is inert until the palette has closed.
-        run: () => queueMicrotask(focusLine),
+        run: focusLine,
       },
       {
         id: "edit.undo",
@@ -1176,18 +1293,24 @@ function App() {
       activeType,
       adjustTextZoom,
       adjustUiZoom,
+      canFind,
       canUndoInView,
       chooseView,
+      closedPath,
+      copyText,
       create,
       focusLine,
       modes,
       open,
+      openFolder,
       paletteOpen,
       readOnly,
       redoAvailable,
+      reopen,
       requestClose,
       requestDeleteNote,
       showFind,
+      showInfo,
       showModal,
       showPreferences,
       toggleHistory,
@@ -1231,7 +1354,7 @@ function App() {
         setDeleteTarget(undefined);
         setDeleteError("");
       }
-      setFindOpen(false);
+      closeFind();
     },
     new: () => create("md"),
     open,
@@ -1242,6 +1365,7 @@ function App() {
       await workspace.current?.saveAs();
     },
     close: () => requestClose(active),
+    reopen,
     undo: () => historyShortcut("undo"),
     redo: () => historyShortcut("redo"),
     nextfile: () => cycleDocument(1),
@@ -1249,7 +1373,8 @@ function App() {
     vieweditor: () => chooseView("markdown"),
     viewsplit: () => chooseView("split"),
     viewpreview: () => chooseView("viewer"),
-    toggleview: () => chooseView(modes[(modes.indexOf(state.viewMode) + 1) % modes.length]),
+    toggleview: () =>
+      chooseView(primaryModes[(primaryModes.indexOf(state.viewMode) + 1) % primaryModes.length]),
     togglesidebar: () => setSidebarCollapsed((value) => !value),
     find: showFind,
     line: focusLine,
@@ -1431,7 +1556,7 @@ function App() {
               : paletteScope === "actions"
                 ? "more"
                 : undefined
-            : findOpen
+            : findRequest
               ? "search"
               : historyOpen
                 ? "history"
@@ -1441,6 +1566,7 @@ function App() {
         }
         onFiles={() => showPalette("files")}
         onSearch={showFind}
+        searchDisabled={!canFind}
         onHistory={toggleHistory}
         onSettings={() => void showPreferences()}
         onMore={() => showPalette("actions")}
@@ -1462,7 +1588,10 @@ function App() {
           onOpenPath={(path) => void openPath(path)}
           onToggleStar={(id) => void client.toggleStar(id).then(acceptSession)}
           onClose={requestClose}
-          onRemoveRecent={(path) => void client.removeRecent(path).then(acceptSession)}
+          onRemoveRecent={(path) => {
+            dispatch({ type: "forget-closed", path });
+            void client.removeRecent(path).then(acceptSession);
+          }}
           onReorder={(ids) => void client.reorder(ids).then(acceptSession)}
           onContext={(note, x, y) => setContextMenu({ note, x, y, placed: false })}
           onOutline={(line) => workspace.current?.goToLine(line)}
@@ -1506,17 +1635,15 @@ function App() {
               )}
             </div>
             <div className="view-switcher flex gap-0.5 bg-hover rounded-lg p-0.5 flex-shrink-0">
-              {modes.map((mode) => {
+              {primaryModes.map((mode) => {
                 const Icon =
                   mode === "markdown"
                     ? SquarePen
                     : mode === "split"
                       ? Columns2
-                      : mode === "source"
-                        ? Code2
-                        : active?.taskBoard
-                          ? Kanban
-                          : Eye;
+                      : active?.taskBoard
+                        ? Kanban
+                        : Eye;
                 const label =
                   active?.taskBoard && mode === "viewer" ? "Tasks" : viewLabel(activeType, mode);
                 return (
@@ -1536,11 +1663,18 @@ function App() {
               })}
             </div>
             <div className="document-actions">
-              {reading && (
-                <span className="reading-label" title="Read-only">
+              {rawMarkdown ? (
+                <span className="reading-label raw-markdown" title="Raw Markdown (read-only)">
                   <LockKeyhole />
-                  <span>Read-only</span>
+                  Raw<span> Markdown</span>
                 </span>
+              ) : (
+                reading && (
+                  <span className="reading-label" title="Read-only">
+                    <LockKeyhole />
+                    <span>Read-only</span>
+                  </span>
+                )
               )}
               {activeType === "md" &&
                 (state.viewMode === "markdown" || state.viewMode === "split") && (
@@ -1646,8 +1780,8 @@ function App() {
                   memory={previewMemory}
                   cache={previewCache}
                   textSize={preferences.textSize}
-                  findOpen={findOpen}
-                  onCloseFind={() => setFindOpen(false)}
+                  findRequest={findRequest}
+                  onCloseFind={closeFind}
                   onDocument={loadDocument}
                   onStats={setStats}
                   onStatus={setStatus}
@@ -1665,8 +1799,8 @@ function App() {
                   textSize={preferences.textSize}
                   smartQuotes={preferences.smartQuotes}
                   themeKey={`${preferences.palette}-${preferences.themeMode}-${prefersDark}`}
-                  findOpen={findOpen}
-                  onCloseFind={() => setFindOpen(false)}
+                  findRequest={findRequest}
+                  onCloseFind={closeFind}
                   onSession={acceptSession}
                   onDocument={replaceDocument}
                   onDirty={setActiveDirty}
@@ -1736,7 +1870,7 @@ function App() {
         modal={modal}
         onClose={() => setModal(undefined)}
         onRename={(note, name) => void rename(note, name)}
-        onOpenFolder={(path) => void client.openFolder(path)}
+        onOpenFolder={openFolder}
         onAbout={() => showModal({ kind: "about" })}
         onTour={startTour}
         onChangelog={() => showModal({ kind: "changelog" })}
@@ -1783,7 +1917,7 @@ function App() {
               <button
                 className="ctx-item flex items-center gap-2"
                 onClick={() => {
-                  void client.openFolder(contextMenu.note.path);
+                  void openFolder(contextMenu.note.path);
                   setContextMenu(undefined);
                 }}
               >
@@ -1854,7 +1988,7 @@ function App() {
           onCancel={() => setCloseCandidate(undefined)}
           onDiscard={() => {
             void (async () => {
-              await loadDocument(await client.discard(closeCandidate.id));
+              await loadDocument(await closeNote(closeCandidate.id, true));
               setCloseCandidate(undefined);
             })().catch((error) => setStatus(`Could not close file: ${String(error)}`));
           }}
@@ -1863,7 +1997,7 @@ function App() {
             setCloseCandidate(undefined);
             void (async () => {
               if (await workspace.current?.save()) {
-                await loadDocument(await client.close(closeCandidate.id));
+                await loadDocument(await closeNote(closeCandidate.id));
               }
             })().catch((error) => setStatus(`Could not close file: ${String(error)}`));
           }}

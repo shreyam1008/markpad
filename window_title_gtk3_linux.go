@@ -20,7 +20,7 @@ func setDesktopTitle(window *application.WebviewWindow, title string) {
 	if window.NativeWindow() == nil {
 		return
 	}
-	// Wails 3.1.0 skips GTK3 title updates for frameless windows even
+	// Wails 3.2.0 skips GTK3 title updates for frameless windows even
 	// though the title is still needed by the window manager.
 	application.InvokeSync(func() {
 		native := window.NativeWindow()

@@ -244,11 +244,13 @@ export const DiskTextViewer = forwardRef<DiskTextHandle, Props>(function DiskTex
   }, [height, physicalHeight, ratio, rowHeight]);
 
   const readPosition = useRef<() => DiskPosition | undefined>(() => undefined);
-  readPosition.current = () => {
-    const element = scroller.current;
-    if (!element || (initialPosition.current && !restored.current)) return undefined;
-    return { topRow: (element.scrollTop * ratio) / rowHeight, left: element.scrollLeft };
-  };
+  useLayoutEffect(() => {
+    readPosition.current = () => {
+      const element = scroller.current;
+      if (!element || (initialPosition.current && !restored.current)) return undefined;
+      return { topRow: (element.scrollTop * ratio) / rowHeight, left: element.scrollLeft };
+    };
+  }, [ratio, rowHeight]);
   useLayoutEffect(
     () => () => {
       const saved = readPosition.current();

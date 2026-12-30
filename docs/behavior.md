@@ -50,16 +50,27 @@ New unsaved notes are stored as drafts. Markdown is the default; the New menu ca
 
 Opening another file never writes the current draft to its source path. Pending edits are first copied to local recovery storage. Reopening a file that is already in the Open list focuses that document and preserves its recovery content instead of rereading the disk copy.
 
+**Ctrl/Cmd+Shift+T** or **More → Reopen closed file** opens the most recently
+closed saved file from disk. Repeat to work back through the last ten paths
+in this session. This includes files saved while closing. It cannot recover
+discarded edits, unnamed drafts or deleted files. If a file has moved,
+Quillpane shows the error and the next press tries the previous file.
+
 ## Views
 
-Ordinary Markdown has **Editor** for changing the raw Markdown, **Source**
-for reading it with line numbers, **Preview**
-for the rendered document, and **Split** for Editor and Preview side by side.
+Ordinary Markdown has three toolbar choices. **Editor** changes the Markdown,
+**Split** shows edits beside the rendered page, and **Preview** shows the
+rendered page by itself. **Ctrl/Cmd+Shift+E** cycles through those choices.
 Open **Format** in Editor or Split to apply Markdown to the selection.
 The link button in Split toggles synchronized scrolling. Find and Format
 open over the document so the top of the page stays put.
 
-In **Viewer** and **Source**, the editing caret and current-line highlight
+To inspect the markup with line numbers, syntax highlighting and folding,
+choose **More → View raw Markdown (read-only)**. Searching for `source` also
+finds it. The label shortens to **Raw** in narrow windows. Older notes saved
+in Source mode reopen here. Choose **Editor** to start editing at your selection.
+
+In **Viewer** and **Raw Markdown**, the editing caret and current-line highlight
 are hidden. The status bar holds page navigation, **Copy selection** and
 text zoom. On narrow windows, use **More document actions** for extra
 commands. If you switch to reading with unsaved edits, you can still save
@@ -90,10 +101,10 @@ Saved files open in their reading view by default: Preview for Markdown and View
 - **Edit file** carries the position from a buffered preview. When JSON
   indentation changes, the selection follows the same occurrence in the new
   layout. Display-only indentation never changes the draft.
-- Markdown **Source** and **Editor** share text positions. In **Preview** or the
+- **Raw Markdown** and **Editor** share text positions. In **Preview** or the
   preview side of **Split**, click or select literal text to follow it back
   to Editor. In **Preview**, Find searches the rendered text. Use Enter or Shift+Enter,
-  then Escape to select the match. Use **Source** to find Markdown syntax.
+  then Escape to select the match. Use **Raw Markdown** to find Markdown syntax.
   When a selection spans hidden markup, switching to edit places the cursor
   at the start of the mapped text rather than selecting the hidden syntax.
 - Use **Ctrl/Cmd+C** or **Copy selection** in the bottom bar. A brief message
@@ -111,8 +122,17 @@ Saved files open in their reading view by default: Preview for Markdown and View
   Directed selections and folds are in-session state; reloading or restoring
   another version discards stale ranges.
 - In a numbered view, click the line and column in the status bar or press
-  **Ctrl/Cmd+G** to focus **Go to line**. Enter a line
-  number and press **Enter** to jump or **Escape** to keep your place.
+  **Ctrl/Cmd+G** to focus **Go to line**. Type `12` for the start of line 12
+  or `12:4` for column 4 on that line. Press **Enter** to jump or **Escape**
+  to keep your place. Disk-backed previews accept line numbers only.
+- **Ctrl/Cmd+F** or **Search** starts with a short, single-line selection.
+  Type to replace the query. In Split, select a phrase in Preview to search
+  the rendered text, or in Editor to search its Markdown source.
+  **Aa** toggles Match case for ordinary documents.
+  Large-file previews always match case. For a disk-backed preview, press
+  **Enter** to start the search. Use **Enter** and **Shift+Enter** to move
+  between results and **Escape** to return to the document. Open and close
+  Find on the same selection and the cursor stays at the same end.
 - In Markdown, **Tab** indents the selected lines and **Shift+Tab** removes
   one indent. Either change takes one Undo. Select link text and press
   **Ctrl/Cmd+K** to type the URL. With no text selected, type straight over
@@ -156,6 +176,17 @@ Quillpane opens individual files and recovery drafts. The folder workspace featu
 
 `Ctrl+P` opens the command palette, which searches visibly separated Files and Actions; prefixing a query with `>` limits it to actions. `Ctrl+F` searches the active file. Arrow keys select results and Enter opens or runs them. `Ctrl+Tab` and `Ctrl+Shift+Tab` move between open documents. `Ctrl+1`, `Ctrl+2`, and `Ctrl+3` select Editor, Split, and Preview or Viewer when supported. Holding Ctrl or Command reveals shortcut badges on primary controls.
 
+**More** lists all available actions, including **Copy file path**, **Open
+containing folder**, **File information** and **View raw Markdown** where
+applicable. When the search box is empty, **Home** and **End** move to the
+first and last result. When typing, they still move within the query.
+
+**Settings → Keyboard** searches the shortcut list by action, description,
+group or displayed keys. For example, enter `reopen` or `Ctrl+Shift+T` on
+Windows or Linux. Press **Escape** in the search field to clear it, then
+**Escape** again to close Settings. In narrow panels the category buttons
+show icons; hover to see their names. Each category opens at the top.
+
 The session file, drafts, and history are stored below the user configuration directory. Writes use replacement through a temporary file so interrupted writes do not partially overwrite the previous state.
 
 If the main session file cannot be decoded or contains an unsafe/invalid structure, Quillpane preserves the unreadable file, starts a recoverable clean session, and tells the user what happened.
@@ -166,7 +197,10 @@ History contains a bounded list of local snapshots created around open, save, Sa
 
 ## Favorites and recent files
 
-Favorites are user-managed shortcuts. Recent files are derived from opened files. Canonically equivalent paths should appear only once. Missing files remain identifiable and removable rather than failing silently.
+Favorites are user-managed shortcuts. Opening a file or completing Save As adds
+its path to Recents. Canonically equivalent paths should appear only once.
+Missing files remain identifiable and removable. Removing a path from
+Recents also removes it from the list of recently closed files.
 
 ## Offline and privacy
 

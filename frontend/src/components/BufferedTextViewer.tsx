@@ -32,14 +32,15 @@ export interface BufferedTextHandle {
     start: number | undefined,
     backward: boolean,
   ): { offset: number; end: number; line: number } | undefined;
-  goToLine(line: number): void;
+  goToLine(line: number, column: number): void;
   scroll(action: SourceScroll): void;
   collapseSections(): void;
   expandAll(): void;
   focus(): void;
   select(): void;
   location(jsonTarget?: string | Text): SourceLocation | undefined;
-  readSelection(): string;
+  readSelection(limit?: number): string;
+  selectionMatch(): { offset: number; end: number; line: number } | undefined;
 }
 
 interface Props {
@@ -95,7 +96,9 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
   const editor = useRef<EditorView | null>(null);
   const initialPosition = useRef(position);
   const leave = useRef(onLeave);
-  leave.current = onLeave;
+  useLayoutEffect(() => {
+    leave.current = onLeave;
+  }, [onLeave]);
 
   useLayoutEffect(() => {
     resizeSourceText(host.current, editor.current, textSize);
@@ -181,8 +184,8 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
         revealSourceRange(view, from, end);
         return { offset: from, end, line: view.state.doc.lineAt(from).number };
       },
-      goToLine(line) {
-        if (editor.current) goToSourceLine(editor.current, line);
+      goToLine(line, column) {
+        if (editor.current) goToSourceLine(editor.current, line, column);
       },
       scroll(action) {
         if (editor.current) scrollSourceView(editor.current, action);
@@ -207,9 +210,17 @@ export const BufferedTextViewer = forwardRef<BufferedTextHandle, Props>(function
       location(jsonTarget) {
         return editor.current ? sourceLocation(editor.current, jsonTarget) : undefined;
       },
-      readSelection() {
+      selectionMatch() {
         const state = editor.current?.state;
-        return state?.sliceDoc(state.selection.main.from, state.selection.main.to) ?? "";
+        if (!state || state.selection.main.empty) return;
+        const { from, to } = state.selection.main;
+        return { offset: from, end: to, line: state.doc.lineAt(from).number };
+      },
+      readSelection(limit = Infinity) {
+        const state = editor.current?.state;
+        if (!state) return "";
+        const { from, to } = state.selection.main;
+        return to - from <= limit ? state.sliceDoc(from, to) : "";
       },
     }),
     [folds],

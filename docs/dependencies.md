@@ -4,9 +4,9 @@ A separate development-only Happy DOM process exercises the actual DOMPurify
 renderer and verifies large-document tree, text and sanitization fidelity.
 Happy DOM is never imported by application code or included in the embedded assets.
 
-Audited on 2026-12-06; the four new source grammars were checked against npm on
-2026-12-09. The exact pins and `frontend/bun.lock` are verified by the frozen
-installation in CI and release builds.
+All 28 direct frontend packages were checked against the npm registry on
+2026-12-30. CI and release builds use the exact pins and a frozen
+`frontend/bun.lock` installation.
 
 | Package | Version | Use | Declared license |
 |---|---|---|---|
@@ -14,36 +14,34 @@ installation in CI and release builds.
 | `@codemirror/lang-javascript` | 6.2.5 | Browser | MIT |
 | `@codemirror/lang-json` | 6.0.2 | Browser | MIT |
 | `@codemirror/lang-markdown` | 6.5.3 | Browser | MIT |
-| `@codemirror/lang-yaml` | 6.1.3 | Browser | MIT |
+| `@codemirror/lang-yaml` | 6.1.4 | Browser | MIT |
 | `@codemirror/language` | 6.13.1 | Browser | MIT |
 | `@codemirror/legacy-modes` | 6.5.5 | Browser | MIT |
 | `@codemirror/state` | 6.7.6 | Browser | MIT |
-| `@codemirror/view` | 6.44.2 | Browser | MIT |
+| `@codemirror/view` | 6.44.5 | Browser | MIT |
 | `@codemovie/lezer-toml` | 1.1.1 | Browser | MIT |
 | `@lezer/highlight` | 1.2.5 | Browser | MIT |
 | `@lezer/markdown` | 1.8.3 | Browser (shared parser and fold configuration types) | MIT |
 | `@shopify/lang-jsonc` | 1.0.1 | Browser | MIT |
-| `@tanstack/react-hotkeys` | 0.33.0 | Browser | MIT |
-| `@wailsio/runtime` | 3.1.0 | Desktop bridge | MIT |
-| `dompurify` | 3.5.1 | Browser | (MPL-2.0 OR Apache-2.0) |
+| `@tanstack/react-hotkeys` | 1.1.0 | Browser | MIT |
+| `@wailsio/runtime` | 3.2.0 | Desktop bridge | MIT |
+| `dompurify` | 3.5.2 | Browser | (MPL-2.0 OR Apache-2.0) |
 | `driver.js` | 1.14.0 | Browser | MIT |
-| `highlight.js` | 11.12.0 | Browser | BSD-3-Clause |
-| `lucide` | 1.88.0 | Browser | ISC |
-| `marked` | 18.4.0 | Browser | MIT |
-| `mermaid` | 12.4.1 | Browser | MIT |
+| `highlight.js` | 11.13.0 | Browser | BSD-3-Clause |
+| `lucide` | 1.97.0 | Browser | ISC |
+| `marked` | 18.4.5 | Browser | MIT |
+| `mermaid` | 13.0.0 | Browser | MIT |
 | `react` | 19.3.1 | Browser | MIT |
 | `react-dom` | 19.3.1 | Browser | MIT |
-| `@types/react` | 19.3.3 | Build only | MIT |
+| `@types/react` | 19.3.4 | Build only | MIT |
 | `@types/react-dom` | 19.3.0 | Build only | MIT |
 | `bun-plugin-tailwind` | 0.1.2 | Build only | MIT |
 | `happy-dom` | 21.0.4 | Tests only | MIT |
-| `oxfmt` | 0.81.0 | Build only | MIT |
-| `oxlint` | 1.96.0 | Build only | MIT |
 | `tailwindcss` | 4.3.5 | Build only | MIT |
-| `typescript` | 7.0.2 | Build only | Apache-2.0 |
 
 React provides the UI; Marked and DOMPurify parse and sanitize Markdown. Mermaid
-supplies offline diagrams. CodeMirror is the incremental code editor, while
+13 renders offline diagrams with SVG labels in strict mode. Quillpane keeps the
+original source visible if a diagram fails. CodeMirror is the incremental code editor, while
 Highlight.js is the bounded static renderer. Lucide imports remain static.
 TanStack Hotkeys handles shortcut lifecycles, and Driver.js supplies the offline tour.
 The bundled CodeMirror languages supply local syntax ranges. Strict JSON uses
@@ -56,12 +54,23 @@ viewport machinery.
 See the [comparison](performance-source-editor-2026-12.md) and the
 [bundle budget](../BUNDLE_BUDGET.md).
 
-[Bun 1.4.5](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5) bundles
-browser code and Tailwind CSS. TypeScript, Oxlint and Oxfmt run at build time.
-Build executables, Node, `node_modules`, tests and source maps are not embedded.
+[Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0) bundles
+browser code and Tailwind CSS. Its built-in `check`, `lint` and `fmt`
+replace the standalone `typescript`, `oxlint` and `oxfmt` packages. The
+package scripts pass `--no-script` to reach the built-ins even when a
+script has the same name. Keep `tsconfig.json` strict, the Oxlint flavor
+with React, JSX accessibility and import checks, and `.oxfmtrc.json`.
+Lint warnings fail the check. Run `bun run check` in `frontend/` for the
+entire frontend suite.
 
-[Go 1.27.4](https://go.dev/dl/) is pinned in the module, CI and Snap build.
-[Wails 3.1.0](https://github.com/wailsapp/wails/releases/tag/v3.1.0) is the
+The [paired measurements](../BUNDLE_BUDGET.md#quillpane-0157-2026-12-30)
+separate these development savings from desktop performance. Bun's AOT
+option requires a compiled Bun executable. Wails runs a browser bundle in
+the OS WebView. Build executables, `node_modules`, tests and source maps
+stay out of the app.
+
+[Go 1.27.5](https://go.dev/dl/) is pinned in the module, CI and Snap build.
+[Wails 3.2.0](https://github.com/wailsapp/wails/releases/tag/v3.2.0) is the
 only direct Go dependency. The matching runtime is bundled locally with the
 generated service bindings. Use the pinned CLI to regenerate them; the CLI
 does not ship with the app. WebKit builds explicitly use the previous origin,
@@ -71,7 +80,7 @@ and build details. The OS WebView engine is updated independently of the app.
 
 Direct browser/build packages and compatible Go runtime dependencies are
 refreshed together. The Wails runtime's `coder/websocket` and PureGo
-dependencies are pinned to 1.8.15 and 0.11.3 respectively. Preserve upstream
+dependencies are pinned to 1.8.17 and 0.11.3 respectively. Preserve upstream
 version constraints for transitive build and CLI dependencies. Flatpak keeps
 its pinned source and matching offline dependencies until its packaging is refreshed.
 

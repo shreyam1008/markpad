@@ -78,7 +78,8 @@ func (s *Store) SaveSnapshot(docID string, content string, source string) error 
 		Content: content,
 	}
 
-	data, err := json.MarshalIndent(snap, "", "  ")
+	// Indenting the snapshot would process the entire escaped document again.
+	data, err := json.Marshal(snap)
 	if err != nil {
 		return err
 	}

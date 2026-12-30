@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { TextMatch } from "../../bindings/markpad/models";
 import { writeClipboard } from "../preview/clipboard";
+import { FIND_SELECTION_LIMIT } from "../preview/text-blocks";
 import { client } from "../workspace/client";
 import { formatBytes } from "../workspace/documents";
 import { markdownSyntaxNotice, type SourceLocation } from "../workspace/source-editor";
@@ -38,10 +39,10 @@ export interface TextPreviewMemory {
 
 interface Props {
   note: NoteInfo;
-  memory: RefObject<Map<string, TextPreviewMemory>>;
+  memory: Map<string, TextPreviewMemory>;
   cache: TextPreviewCache;
   textSize: number;
-  findOpen: boolean;
+  findRequest: number;
   onCloseFind(): void;
   onDocument(
     session: SessionState,
@@ -58,7 +59,7 @@ export function LargeTextViewer({
   memory,
   cache,
   textSize,
-  findOpen,
+  findRequest,
   onCloseFind,
   onDocument,
   onStats,
@@ -66,6 +67,7 @@ export function LargeTextViewer({
   onTextZoom,
 }: Props) {
   const { id, path } = note;
+  const findOpen = findRequest > 0;
   const reportCopy = useCopyFeedback();
   const [opened, setOpened] = useState<{
     preview: TextPreviewData;
@@ -77,14 +79,13 @@ export function LargeTextViewer({
   const [error, setError] = useState("");
   const [windowError, setWindowError] = useState("");
   const [rowCount, setRowCount] = useState<number>();
-  const [match, setMatch] = useState<TextMatch>();
+  const [match, setMatch] = useState<TextMatch | Omit<TextMatch, "row">>();
   const [query, setQuery] = useState("");
   const [findInfo, setFindInfo] = useState("");
   const request = useRef<{ active: AbortController; operation: Operation }>(undefined);
   const buffer = useRef<BufferedTextHandle>(null);
   const positionField = useLinePosition();
   const disk = useRef<DiskTextHandle>(null);
-  const lastMatch = useRef<{ offset: number; end: number }>(undefined);
   const buffered = preview?.document != null;
   const markdownLimited = preview?.markdownLimited;
   const folds = preview?.folds ?? noFolds;
@@ -127,7 +128,7 @@ export function LargeTextViewer({
           cache.get(id, mode),
         );
         if (active.signal.aborted) return;
-        const prior = memory.current.get(id);
+        const prior = memory.get(id);
         const sameSource =
           prior?.revision === result.revision && prior.cacheKey === result.cacheKey;
         const saved: TextPreviewMemory = {
@@ -138,7 +139,7 @@ export function LargeTextViewer({
           disk: sameSource ? prior.disk : undefined,
         };
         cache.remember(id, mode, result);
-        memory.current.set(id, saved);
+        memory.set(id, saved);
         const location =
           sameSource && result.document && !refresh
             ? buffer.current?.location(result.document)
@@ -148,7 +149,6 @@ export function LargeTextViewer({
         setRowCount(undefined);
         setMatch(undefined);
         setFindInfo("");
-        lastMatch.current = undefined;
       } catch (error) {
         if (!active.signal.aborted) {
           cache.delete(id);
@@ -164,7 +164,7 @@ export function LargeTextViewer({
   useEffect(() => {
     const lifecycle = new AbortController();
     queueMicrotask(() => {
-      if (!lifecycle.signal.aborted) void read(memory.current.get(id)?.layout ?? "auto");
+      if (!lifecycle.signal.aborted) void read(memory.get(id)?.layout ?? "auto");
     });
     return () => {
       lifecycle.abort();
@@ -206,18 +206,18 @@ export function LargeTextViewer({
 
   const rememberBuffer = useCallback(
     (position: SourceLocation) => {
-      const entry = memory.current.get(id);
+      const entry = memory.get(id);
       if (entry && entry.revision === revision && entry.cacheKey === cacheKey) {
-        memory.current.set(id, { ...entry, buffers: { ...entry.buffers, [layout]: position } });
+        memory.set(id, { ...entry, buffers: { ...entry.buffers, [layout]: position } });
       }
     },
     [cacheKey, id, layout, memory, revision],
   );
   const rememberDisk = useCallback(
     (position: DiskPosition) => {
-      const entry = memory.current.get(id);
+      const entry = memory.get(id);
       if (entry && entry.revision === revision && entry.cacheKey === cacheKey)
-        memory.current.set(id, { ...entry, disk: position });
+        memory.set(id, { ...entry, disk: position });
     },
     [cacheKey, id, memory, revision],
   );
@@ -239,10 +239,10 @@ export function LargeTextViewer({
   async function find(value: string, backward: boolean, refineFrom?: number) {
     if (!preview || !value || (busy && busy !== "find")) return;
     setError("");
-    const startAt = refineFrom ?? (backward ? lastMatch.current?.offset : lastMatch.current?.end);
+    const startAt = refineFrom ?? (backward ? match?.offset : match?.end);
     if (buffer.current) {
       const result = buffer.current.find(value, startAt, backward);
-      lastMatch.current = result;
+      setMatch(result);
       setFindInfo(result ? `Line ${result.line.toLocaleString()}` : "No matches");
       return;
     }
@@ -260,7 +260,6 @@ export function LargeTextViewer({
       );
       if (active.signal.aborted) return;
       setMatch(hit ?? undefined);
-      lastMatch.current = hit ?? undefined;
       setFindInfo(hit ? `Line ${hit.line.toLocaleString()}` : "No matches");
     } catch (error) {
       if (!active.signal.aborted) {
@@ -272,10 +271,10 @@ export function LargeTextViewer({
     }
   }
 
-  async function jump(line: number) {
+  async function jump(line: number, column: number) {
     if (!preview || busy) return;
     if (buffer.current) {
-      buffer.current.goToLine(line);
+      buffer.current.goToLine(line, column);
       return;
     }
     if (rowCount === undefined) return;
@@ -410,24 +409,34 @@ export function LargeTextViewer({
       </DocumentTools>
       <LineJump
         position={buffered ? positionField : undefined}
-        onJump={(line) => void jump(line)}
+        onJump={(line, column) => void jump(line, column)}
         disabled={!!busy || (!buffered && rowCount === undefined)}
       />
       {findOpen && (
         <FindBar
+          request={findRequest}
           query={query}
           status={findInfo}
+          matchOffset={match?.offset}
           caseSensitive
+          submitOnly={!buffered}
+          readSelection={() =>
+            buffer.current?.readSelection(FIND_SELECTION_LIMIT) ??
+            disk.current?.readSelection() ??
+            ""
+          }
           searching={busy === "find"}
           disabled={(!!busy && busy !== "find") || (!buffered && rowCount === undefined)}
-          onChange={(value) => {
+          onChange={(value, fromSelection) => {
+            if (fromSelection && !value && !buffered) return;
             cancelFind();
-            setQuery(value);
-            const refineFrom = lastMatch.current?.offset;
-            lastMatch.current = undefined;
-            setMatch(undefined);
-            setFindInfo("");
-            if (buffered) void find(value, false, refineFrom);
+            if (value || !fromSelection) setQuery(value);
+            // A literal selection is already the current match. Retain its
+            // direction and viewport until the user asks for another hit.
+            const selected = fromSelection && value ? buffer.current?.selectionMatch() : undefined;
+            setMatch(selected);
+            setFindInfo(selected ? `Line ${selected.line.toLocaleString()}` : "");
+            if (buffered && !fromSelection) void find(value, false, match?.offset);
           }}
           onFind={(backward) => void find(query, backward)}
           onClose={closeFind}
@@ -464,7 +473,7 @@ export function LargeTextViewer({
             size={preview.size}
             firstRows={preview.firstRows}
             rowCount={rowCount}
-            match={match}
+            match={match && "row" in match ? match : undefined}
             textSize={textSize}
             position={saved?.disk}
             error={windowError}

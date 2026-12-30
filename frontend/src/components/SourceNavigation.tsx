@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
 
 import { DEFAULT_PREFERENCES, TEXT_SIZE_MAX, TEXT_SIZE_MIN } from "../preferences";
 import { shortcutLabel } from "../shortcuts";
-import type { SourceScroll } from "../workspace/source-editor";
+import { parseLineJump, type SourceScroll } from "../workspace/source-editor";
 import { useCopyText } from "./ClipboardFeedback";
 import {
   ArrowDownToLine,
@@ -339,34 +339,37 @@ export function LineJump({
   disabled,
   position,
 }: {
-  onJump(line: number): void;
+  onJump(line: number, column: number): void;
   disabled?: boolean;
   position?: ReturnType<typeof useLinePosition>;
 }) {
   const [line, setLine] = useState("");
+  const target = parseLineJump(line, !!position);
+  const hint = position ? "Line or line:column" : "Line number";
   return (
     <DocumentTools slot="status">
       <form
         className="source-navigation source-line-jump"
         onSubmit={(event) => {
           event.preventDefault();
-          const target = Number(line);
-          if (Number.isSafeInteger(target) && target > 0) onJump(target);
+          if (target) onJump(target.line, target.column);
         }}
       >
         <input
           ref={position?.bind}
-          inputMode="numeric"
-          pattern="[0-9]+"
+          inputMode={position ? "text" : "numeric"}
           required
           aria-label="Go to line"
-          title={`Go to line (${shortcutLabel("navigation.line")})`}
+          aria-describedby="line-jump-hint"
+          aria-invalid={!!line && !target}
+          title={`${hint} (${shortcutLabel("navigation.line")})`}
           placeholder={position ? undefined : "Go to line"}
           value={line}
           disabled={disabled}
           onChange={(event) => setLine(event.target.value)}
           onBlur={(event) => {
-            if (event.relatedTarget !== event.currentTarget.nextElementSibling) setLine("");
+            if (event.relatedTarget !== event.currentTarget.form?.querySelector("button"))
+              setLine("");
           }}
           onKeyDown={(event) => {
             if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
@@ -378,10 +381,18 @@ export function LineJump({
               ?.focus({ preventScroll: true });
           }}
         />
+        <span id="line-jump-hint" className="sr-only">
+          {hint}
+        </span>
+        {!line && (
+          <span className="line-jump-example" aria-hidden="true">
+            {position ? "12:4" : "12"}
+          </span>
+        )}
         <button
           type="submit"
           className="document-action"
-          disabled={disabled || !line}
+          disabled={disabled || !target}
           onBlur={() => setLine("")}
           onMouseDown={(event) => event.preventDefault()}
         >

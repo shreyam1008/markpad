@@ -7,7 +7,7 @@ import type {
   DocumentPosition,
   DocumentWorkspaceHandle,
 } from "../../src/components/DocumentWorkspace";
-import type { NoteInfo, SessionState } from "../../src/workspace/types";
+import type { NoteInfo, SessionState, ViewMode } from "../../src/workspace/types";
 
 const window = new Window();
 // happy-dom fires selectionchange halfway through CodeMirror's DOM writes
@@ -39,10 +39,14 @@ const { act, createElement, createRef, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { EditorView } = await import("@codemirror/view");
 const { useHotkeys } = await import("@tanstack/react-hotkeys");
-const { createHotkeyDefinitions } = await import("../../src/shortcuts");
+const { createHotkeyDefinitions, shortcutLabel } = await import("../../src/shortcuts");
+const { DEFAULT_PREFERENCES } = await import("../../src/preferences");
 const { DeleteDialog } = await import("../../src/components/DeleteDialog");
+const { CommandPalette } = await import("../../src/components/CommandPalette");
+const { SettingsPanel } = await import("../../src/components/SettingsPanel");
 const { DocumentWorkspace } = await import("../../src/components/DocumentWorkspace");
 const { DocumentSlots } = await import("../../src/components/SourceNavigation");
+const { goToSourceLine } = await import("../../src/workspace/source-editor");
 const note: NoteInfo = {
   id: "note",
   title: "note.txt",
@@ -122,7 +126,7 @@ await act(async () => {
       textSize: 16,
       smartQuotes: true,
       themeKey: "light",
-      findOpen: false,
+      findRequest: 0,
       onCloseFind: noop,
       onSession: noop,
       onDocument: async () => undefined,
@@ -296,9 +300,10 @@ const slots = {
   status: status as unknown as HTMLElement,
 };
 async function showDocument(
-  viewMode: "viewer" | "markdown" | "split",
+  viewMode: ViewMode,
   document = jsonNote,
   initialContent = originalJSON,
+  findRequest = 0,
 ) {
   await act(async () => {
     handle.current?.rememberReadingPosition(viewMode);
@@ -312,7 +317,7 @@ async function showDocument(
       textSize: 16,
       smartQuotes: true,
       themeKey: "light",
-      findOpen: false,
+      findRequest,
       onCloseFind: noop,
       onSession: noop,
       onDocument: async () => undefined,
@@ -459,6 +464,98 @@ assert.equal(window.document.activeElement?.textContent, "Cancel");
 window.getSelection().removeAllRanges(); // WebKit removes native ranges in inert panes.
 await press("Escape");
 assert.equal(window.getSelection().toString(), "here", "Cancel restores the Preview selection");
+
+const menuHost = window.document.createElement("div");
+window.document.body.append(menuHost);
+const menu = createRoot(menuHost as unknown as HTMLElement);
+let selectionAtCommand: string | undefined;
+await act(async () => {
+  menu.render(
+    createElement(CommandPalette, {
+      scope: "actions",
+      notes: [md],
+      activeId: md.id,
+      onClose: () => menu.render(null),
+      onActivate: noop,
+      actions: [
+        {
+          id: "view.source",
+          title: "View raw Markdown (read-only)",
+          category: "View",
+          run() {
+            selectionAtCommand = window.getSelection().toString();
+          },
+        },
+      ],
+    }),
+  );
+});
+window.getSelection().removeAllRanges();
+await press("Enter");
+assert.equal(selectionAtCommand, "here", "More restores the selection before switching views");
+await act(async () => menu.unmount());
+menuHost.remove();
+
+await showDocument("source", md, article);
+const raw = EditorView.findFromDOM(element.querySelector(".cm-content") as unknown as HTMLElement)!;
+assert.equal(raw.state.readOnly, true);
+assert.ok(raw.contentDOM.classList.contains("cm-lineWrapping"), "long Markdown lines wrap");
+assert.equal(raw.contentDOM.getAttribute("aria-label"), "Raw Markdown (read-only)");
+assert.equal(raw.state.sliceDoc(), article);
+assert.equal(raw.state.selection.main.from, start, "raw view opens on the selected occurrence");
+assert.equal(raw.state.selection.main.to, start + 4);
+assert.ok(status.querySelector(".source-line-jump"));
+assert.ok(actions.querySelector('[aria-label="Copy raw Markdown"]'));
+await showDocument("viewer", md, article);
+assert.equal(window.getSelection().toString(), "here", "Preview restores the raw selection");
+
+// The narrow Settings panel uses icons. Each category must still have a
+// name, and switching from a scrolled category must expose the search field.
+const settingsHost = window.document.createElement("div");
+window.document.body.append(settingsHost);
+const settingsRoot = createRoot(settingsHost as unknown as HTMLElement);
+await act(async () => {
+  settingsRoot.render(
+    createElement(SettingsPanel, {
+      preferences: DEFAULT_PREFERENCES,
+      storagePath: "",
+      onChange: noop,
+      onClose: noop,
+      onAbout: noop,
+      onChangelog: noop,
+      onTour: noop,
+    }),
+  );
+});
+for (const button of settingsHost.querySelectorAll(".settings-nav button")) {
+  assert.equal(button.getAttribute("aria-label"), button.textContent);
+}
+settingsHost.querySelector(".settings-content")!.scrollTop = 350;
+await act(async () => settingsHost.querySelector('button[aria-label="Keyboard"]')!.click());
+assert.equal(settingsHost.querySelector(".settings-content")!.scrollTop, 0);
+const shortcutInput = settingsHost.querySelector("input[type=search]")!;
+const allShortcuts = settingsHost.querySelectorAll(".shortcut-row").length;
+assert.ok(allShortcuts > 20);
+async function filterShortcuts(value: string) {
+  await act(async () => {
+    shortcutInput.focus();
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(
+      shortcutInput,
+      value,
+    );
+    shortcutInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  return [...settingsHost.querySelectorAll(".shortcut-row strong")].map((row) => row.textContent);
+}
+assert.deepEqual(await filterShortcuts("REOPEN"), ["Reopen closed file"]);
+assert.deepEqual(await filterShortcuts(shortcutLabel("navigation.line")!), ["Go to line"]);
+assert.deepEqual(await filterShortcuts("impossible shortcut"), []);
+assert.match(settingsHost.querySelector("output")!.textContent, /No shortcuts found/);
+await press("Escape");
+assert.equal(settingsHost.querySelectorAll(".shortcut-row").length, allShortcuts);
+assert.equal(window.document.activeElement, shortcutInput);
+await act(async () => settingsRoot.unmount());
+settingsHost.remove();
 await act(async () => commands.unmount());
 await showDocument("split", md, article);
 assert.equal(actions.querySelector(".split-scroll-rail")?.getAttribute("aria-pressed"), "true");
@@ -583,6 +680,87 @@ assert.equal(
 );
 assert.equal(reportedDirty, false);
 
+const searchNote = { ...note, id: "search", path: "search.txt" };
+const searchText = "Cat cat\r\n🪶 Cat\r\n";
+await showDocument("viewer", searchNote, searchText);
+const searchView = EditorView.findFromDOM(
+  element.querySelector(".cm-content") as unknown as HTMLElement,
+)!;
+await act(async () => goToSourceLine(searchView, 2, 2));
+assert.equal(searchView.state.selection.main.head, 8, "a jump cannot split a surrogate pair");
+await act(async () => goToSourceLine(searchView, 2, 44));
+assert.equal(searchView.state.selection.main.head, 14, "long columns clamp to the line end");
+await act(async () => searchView.dispatch({ selection: { anchor: 14, head: 11 } }));
+await showDocument("viewer", searchNote, searchText, 1);
+const findInput = element.querySelector<HTMLInputElement>("#find-bar input")!;
+assert.equal(findInput.value, "Cat");
+assert.equal(findInput.selectionStart, 0);
+assert.equal(findInput.selectionEnd, 3);
+assert.equal(element.querySelector(".file-find-status")?.textContent, "3 of 3");
+const matchCase = element.querySelector<HTMLButtonElement>('[aria-label="Match case"]')!;
+await act(async () => matchCase.click());
+assert.equal(matchCase.getAttribute("aria-pressed"), "true");
+assert.equal(element.querySelector(".file-find-status")?.textContent, "2 of 2");
+assert.equal(
+  searchView.state.selection.main.head,
+  11,
+  "opening Find keeps the selection direction",
+);
+await act(async () =>
+  element.querySelector<HTMLButtonElement>('[aria-label="Find previous"]')!.click(),
+);
+assert.equal(searchView.state.selection.main.from, 0);
+assert.equal(searchView.state.sliceDoc(), searchText);
+assert.equal(document.activeElement, findInput, "stepping through results keeps focus in Find");
+await act(async () => {
+  searchView.focus();
+  searchView.dispatch({ selection: { anchor: 4, head: 7 } });
+});
+await showDocument("viewer", searchNote, searchText, 2);
+assert.equal(findInput.value, "cat", "Find responds to a new selection while open");
+assert.equal(element.querySelector(".file-find-status")?.textContent, "1 of 1");
+await act(async () => {
+  searchView.focus();
+  searchView.dispatch({ selection: { anchor: 0, head: searchView.state.doc.length } });
+});
+await showDocument("viewer", searchNote, searchText, 3);
+assert.equal(findInput.value, "cat", "Select All keeps the previous query");
+assert.equal(element.querySelector(".file-find-status")?.textContent, "", "no stale count");
+assert.equal(searchView.state.selection.main.to, searchView.state.doc.length);
+
+const phraseNote = { ...md, id: "phrase", path: "phrase.md" };
+const phraseText = "# Notes\n\nHello **Cat** and hello **cat**.";
+await showDocument("split", phraseNote, phraseText);
+const rendered = element.querySelector("#viewer p")!;
+const phraseRange = window.document.createRange();
+phraseRange.setStart(rendered.firstChild!, 0);
+phraseRange.setEnd(rendered.querySelector("strong")!.firstChild!, 3);
+window.getSelection().removeAllRanges();
+window.getSelection().addRange(phraseRange);
+await showDocument("split", phraseNote, phraseText, 1);
+assert.equal(element.querySelector<HTMLInputElement>("#find-bar input")?.value, "Hello Cat");
+assert.equal(
+  element.querySelector(".file-find-status")?.textContent,
+  "1 of 2",
+  "Split can search a rendered phrase that crosses Markdown formatting",
+);
+await press("Escape");
+assert.equal(window.document.activeElement, element.querySelector("#viewer-container"));
+assert.equal(window.getSelection().toString(), "Hello Cat");
+await showDocument("markdown", phraseNote, phraseText);
+const phraseEditor = element.querySelector("textarea")!;
+const cat = phraseText.indexOf("**Cat**");
+await act(async () => phraseEditor.setSelectionRange(cat, cat + 7, "backward"));
+await showDocument("markdown", phraseNote, phraseText, 1);
+assert.equal(element.querySelector<HTMLInputElement>("#find-bar input")?.value, "**Cat**");
+assert.equal(phraseEditor.selectionDirection, "backward");
+await act(async () =>
+  element.querySelector<HTMLButtonElement>('[aria-label="Find next"]')!.click(),
+);
+assert.equal(phraseEditor.selectionStart, phraseText.lastIndexOf("**cat**"));
+assert.equal(handle.current!.getContent(), phraseText);
+assert.equal(reportedDirty, false);
+
 const swift = { ...jsonNote, path: "file.swift" };
 const code = 'let x = "sample"\nlet y = 2\n';
 await showDocument("viewer", swift, code);
@@ -618,11 +796,47 @@ assert.equal(
 );
 assert.ok(backendContent.length > 0);
 
+const invoked: number[] = [];
+const paletteActions = Array.from({ length: 27 }, (_, index) => ({
+  id: `action.${index}`,
+  title: `Action ${index}`,
+  category: "File",
+  enabled: index !== 10,
+  run() {
+    invoked.push(index);
+  },
+}));
+await act(async () => {
+  root.render(
+    createElement(CommandPalette, {
+      actions: paletteActions,
+      notes: [note],
+      activeId: note.id,
+      scope: "actions",
+      onClose: noop,
+      onActivate: noop,
+    }),
+  );
+});
+assert.equal(
+  element.querySelectorAll('[role="option"]').length,
+  26,
+  "More shows all enabled actions",
+);
+await press("End");
+assert.equal(
+  element.querySelector('[aria-selected="true"] .command-item-title')?.textContent,
+  "Action 26",
+);
+await press("Enter");
+await press("Home");
+await press("Enter");
+assert.deepEqual(invoked, [26, 0]);
 await act(async () => {
   root.unmount();
 });
 assert.equal(actions.childElementCount + status.childElementCount, 0);
 await window.happyDOM.close();
 console.log(
-  "Workspace DOM: recovery, delayed save, smart quotes, Markdown and JSON navigation/undo passed",
+  "Workspace DOM: recovery, delayed save, smart quotes, navigation, Find, actions and undo passed",
 );

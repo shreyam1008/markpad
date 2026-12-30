@@ -1,5 +1,37 @@
 # TODO
 
+## 0.15.7 — Finding your place
+
+- [x] Refresh the desktop runtime, Go, Bun, frontend packages and build workflows. Keep diagrams offline and show the original text if rendering fails.
+- [x] Use Bun 1.5's built-in checker, linter and formatter. Measure build times, dependencies and desktop performance separately.
+- [x] Keep Editor, Split and Preview on the Markdown toolbar. Put the numbered read-only view under More, preserve older Source sessions and carry backward selections through the menu.
+- [x] Start Find with the selection, allow matching case and keep the result visible without shifting the toolbar or document.
+- [x] Accept `line:column` in numbered editors and buffered views. Keep line jumps available for disk-backed files.
+- [x] List all available commands in More and let users search Settings → Keyboard by name or key combination.
+- [x] Add Save As destinations to Recents and reopen recently closed saved files with `Ctrl/Cmd+Shift+T`.
+- [x] Keep Settings categories and shortcut search usable at 720 × 480 and 150% scale. Check view switching, draft migration and offline diagrams on Linux.
+- [x] Profile typing and recovery at the 8 MiB JSON editing limit. Reduce temporary allocations in bounded file reads and history writes. Keep the existing recovery delay, syntax highlighting and fold controls.
+- [x] Check native heap usage over 12 successive recovery writes in each build. All 96 drafts matched and the live heap reported by Go stayed level after the first write.
+- [x] Check the Debian package, AppImage launcher, both Windows executable versions and the macOS frontend build. Reject stale Windows resources and package names during release checks.
+- [ ] Check the Windows and macOS desktop apps and strict Snap packaging before the next release.
+
+The Linux upgrade from 0.15.6 preserved an unsaved draft, Editor mode,
+theme, scale, text size and reduced motion. A saved Source session reopened
+in Raw Markdown. Both builds read the same history after upgrading and
+downgrading. Four diagram types rendered offline in light and dark modes;
+an invalid diagram kept its source. The document area and controls stayed
+in place across 1,802 frames in ten formats at 720 and 1180 px.
+
+The stripped Linux binary and extracted AppImage launcher passed an
+offline test of `line:column`, copying, closing, reopening and Find. The
+Debian package contains the identical binary with root ownership. Windows
+amd64 and arm64 report 0.15.7 in their file and product resources.
+
+Across [eight pairs per workload](BUNDLE_BUDGET.md#desktop-runtime),
+Markdown opened 9.7% sooner and all 32 recovery drafts matched. After
+editing, median process memory rose by about 6 MiB for the text file and
+9 MiB for the JSON file. Opening the 128 MiB log took 11 ms longer.
+
 ## 0.15.6 — More room to read
 
 - [x] Move document actions and navigation into the existing header and status bar.

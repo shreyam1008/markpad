@@ -19,12 +19,12 @@ Use the [migration guide](https://wails.io/migration/v2-to-v3/) for application
 and service lifecycles, the [bindings guide](https://wails.io/features/bindings/methods/)
 for the TypeScript contract, and the [single-instance guide](https://wails.io/guides/single-instance/)
 for passing file arguments between launches. On Linux use the GTK3 controller
-in the pinned [Wails 3.1.0 release](https://github.com/wailsapp/wails/releases/tag/v3.1.0)
+in the pinned [Wails 3.2.0 release](https://github.com/wailsapp/wails/releases/tag/v3.2.0)
 with WebKitGTK 4.1. This keeps the existing package requirements. A separate
 GTK4/WebKitGTK 6.0 switch needs a distribution and native-dialog check.
 
 ```sh
-go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 make bindings WAILS="$(go env GOPATH)/bin/wails3"
 make dev WAILS="$(go env GOPATH)/bin/wails3"
 ```
@@ -56,8 +56,11 @@ through the message window both versions understand.
 
 Session and draft writes are atomic. Dirty drafts survive ordinary application exit. Explicitly discarding an unsaved document may remove its draft. The active saved source can be checked read-only from the frontend on a bounded interval; this surfaces external modification, deletion, replacement, or an unverifiable legacy baseline without changing the draft. Normal saves still stream-hash the current source and stop before writing. Explicit conflict reload preserves the Quillpane draft and reloaded source in history first. Saved-version history is local and is not a version-control or synchronization system.
 
-Session snapshots share file metadata lookups within one bridge call. Draft
-titles stop scanning at the first usable line. The history timeline decodes
+Session snapshots share file metadata lookups within one bridge call. Bounded
+file reads reserve space from the opened file's size and still check for
+growth past the limit. Draft titles stop scanning at the first usable line.
+New history snapshots use compact JSON with the same fields and text as
+older indented versions. The history timeline decodes
 metadata without retaining each version's body; opening a version tries its
 timestamp filename and falls back to the metadata timestamp for older files.
 
@@ -83,10 +86,25 @@ and preview containment.
 
 ### Selection, navigation, and clipboard
 
+`availableViews()` includes every supported mode, including the `source`
+value saved by older Markdown sessions. `toolbarViews()` supplies the smaller
+set for the document bar and **Cycle view**. **More → View raw Markdown**
+opens `source` explicitly. WebKit can clear native ranges when the document
+becomes inert. Palette commands run after dismissal restores the focus and
+directed selection, so the new view can map the same occurrence.
+
 `components/SourceNavigation.tsx` renders the active pane's actions into
 the document bar and navigation into the status bar via React portals.
 CodeMirror updates the line and column directly on the jump field. Dragging
 a selection needs no full document conversion or application render.
+The jump field uses one-based lines and UTF-16 columns. It clamps positions
+to the document and line ends and avoids splitting a surrogate pair.
+Disk-backed previews resolve line numbers through the native index.
+
+The workspace keeps up to ten closed file paths in memory, newest first.
+Only confirmed closes with a disk path enter the list. Reopening uses the
+same recovery flush and native open operation as Recents. No document
+content or undo history is stored in this list.
 
 `workspace/source-editor.ts` provides the same selection decoration and
 position capture to editable and read-only CodeMirror panes. A directed range,
@@ -112,7 +130,13 @@ strings or CodeMirror chunks, keeping duplicate keys and values distinct.
 Markdown textarea offsets use LF; draft and clipboard text use the file's
 line separator. `preview/navigation.ts` maps rendered text runs to source
 positions on demand. Find paints a CSS highlight while the input has focus
-and creates a native selection when the user closes Find.
+and creates a native selection when the user closes Find. The bar reads a
+selection before taking focus, since WebKit can clear it during the focus
+change. Automatic queries are limited to one line and 256 UTF-16 code units.
+The Markdown editor uses a temporary mirror with the same font and interface
+scale to measure wrapped text. While Find owns focus, the editor paints
+the measured rectangles over the native textarea. If the bar covers a hit,
+it moves to the opposite edge of the pane without resizing the document.
 
 `ClipboardFeedback` reports copy and cut results in a transient live region.
 CodeMirror owns source copy and cut, including text outside its DOM viewport.
@@ -155,8 +179,8 @@ Local incremental grammars provide syntax highlighting and folding for JSONC,
 Markdown, YAML, TOML, JavaScript, and TypeScript in eligible buffered previews
 and source editors. Strict JSON uses its tokenizer and Go ranges in previews
 and the incremental JSON grammar in editors. Ordinary Markdown has a separate
-read-only **Source** view that shares text positions with Editor. Source falls
-back to plain text when nonblank lines or blocks exceed the parser budget
+read-only **Raw Markdown** view that wraps prose and shares text positions
+with Editor. It falls back to plain text when nonblank lines or blocks exceed the parser budget
 (2,048 or 8,192 UTF-16 code units, respectively). All parsing runs offline.
 
 Large-file editing remains opt-in for eligible UTF-8 text with LF endings up

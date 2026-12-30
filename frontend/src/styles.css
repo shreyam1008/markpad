@@ -1383,7 +1383,13 @@ textarea {
     color var(--mp-motion-fast) var(--mp-ease-out);
 }
 
-.app-titlebar-actions button:hover {
+.app-titlebar-actions button:disabled {
+  color: var(--mp-muted);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.app-titlebar-actions button:hover:enabled {
   border-color: var(--mp-border-soft);
   background: var(--mp-hover);
   color: var(--mp-ink);
@@ -1795,6 +1801,11 @@ textarea {
   height: var(--mp-space-6);
 }
 
+.reading-label.raw-markdown {
+  color: var(--mp-selected-text);
+  font-weight: 600;
+}
+
 .document-menu,
 .format-menu,
 .source-document-tools,
@@ -1925,6 +1936,7 @@ textarea {
 }
 
 .editor-pane {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -2033,6 +2045,21 @@ textarea#editor::selection,
 .viewer-document ::highlight(quillpane-find) {
   color: var(--mp-on-accent);
   background-color: var(--mp-accent);
+}
+
+.textarea-find,
+.textarea-find > span {
+  position: absolute;
+  pointer-events: none;
+}
+
+.textarea-find {
+  inset: 0;
+}
+
+.textarea-find > span {
+  background: var(--mp-accent-soft);
+  box-shadow: inset 0 -1px var(--mp-accent);
 }
 
 .preview-pane {
@@ -2190,6 +2217,23 @@ fieldset.source-navigation {
 
 .source-line-jump:focus-within input::placeholder {
   color: transparent;
+}
+
+.source-line-jump input[aria-invalid="true"] {
+  border-color: var(--mp-danger);
+}
+
+.line-jump-example {
+  display: none;
+  position: absolute;
+  inset-inline-start: var(--mp-space-4);
+  color: var(--mp-muted);
+  font-size: var(--mp-text-11);
+  pointer-events: none;
+}
+
+.source-line-jump:focus-within .line-jump-example {
+  display: inline;
 }
 
 .source-line-jump button {
@@ -2631,6 +2675,12 @@ fieldset.source-navigation {
   color: var(--mp-muted);
 }
 
+.file-find[data-below] {
+  top: auto;
+  bottom: 0;
+  border-radius: var(--mp-radius) var(--mp-radius) 0 0;
+}
+
 .file-find input {
   min-width: 0;
   height: var(--mp-control-height);
@@ -2643,12 +2693,49 @@ fieldset.source-navigation {
 
 .file-find-status {
   flex: 0 0 12ch;
+  text-align: center;
   overflow: hidden;
   color: var(--mp-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.file-find-case,
+.file-find-exact {
+  font-size: var(--mp-text-12);
+  font-weight: 600;
+}
+
+.file-find .file-find-case[aria-pressed="true"] {
+  background: var(--mp-selected);
+  color: var(--mp-selected-text);
+  box-shadow: inset 0 0 0 1px var(--mp-selected-border);
+}
+
+.file-find-exact {
+  color: var(--mp-muted);
+  padding-inline: var(--mp-space-4);
+}
+
+.file-find-exact + .file-find-status {
+  /* Leave room for a line number such as “Line 1,900,002”. */
+  flex-basis: 14ch;
+}
+
+@container (width < 27em) {
+  .file-find-glyph {
+    display: none;
+  }
+
+  .file-find-exact {
+    padding-inline: var(--mp-space-2);
+  }
+
+  .file-find-status {
+    flex-basis: 10ch;
+  }
 }
 
 .status-bar {
@@ -3803,13 +3890,14 @@ fieldset.source-navigation {
 /* Settings is an overlay inspector. It is absent from layout when closed. */
 .settings-panel {
   position: absolute;
+  container-type: size;
   z-index: 22;
   inset-block: 0;
   right: 0;
   display: grid;
   width: min(var(--mp-settings-width), 100%);
   min-width: min(var(--mp-settings-width), 100%);
-  grid-template-rows: 52px minmax(0, 1fr) 42px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
   border-left: 1px solid var(--mp-border);
   background: var(--mp-paper);
@@ -3827,6 +3915,7 @@ fieldset.source-navigation {
 }
 
 .settings-header {
+  height: 52px;
   border-bottom: 1px solid var(--mp-border);
   padding: 0 var(--mp-space-4) 0 var(--mp-space-6);
 }
@@ -3883,6 +3972,8 @@ fieldset.source-navigation {
 .settings-nav {
   display: flex;
   min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   flex-direction: column;
   gap: var(--mp-space-2);
   border-right: 1px solid var(--mp-border);
@@ -3892,8 +3983,10 @@ fieldset.source-navigation {
 
 .settings-nav button {
   display: flex;
+  min-width: 0;
   width: 100%;
   height: 32px;
+  min-height: var(--mp-control-height);
   align-items: center;
   gap: var(--mp-space-4);
   border: 1px solid transparent;
@@ -4311,14 +4404,20 @@ fieldset.source-navigation {
   white-space: nowrap;
 }
 
-.shortcut-summary {
-  background: var(--mp-selected);
-  color: var(--mp-selected-text);
-  border-color: var(--mp-selected-border);
+.shortcut-filter {
+  display: grid;
+  gap: var(--mp-space-3);
 }
 
-.shortcut-summary span {
-  color: var(--mp-selected-text);
+.shortcut-filter input {
+  min-width: 0;
+  height: var(--mp-control-height);
+  padding-inline: var(--mp-space-5);
+  border: 1px solid var(--mp-border-strong);
+  border-radius: var(--mp-radius);
+  background: var(--mp-editor);
+  color: var(--mp-ink);
+  font-size: var(--mp-text-12);
 }
 
 .shortcut-groups {
@@ -4381,15 +4480,14 @@ fieldset.source-navigation {
 }
 
 .shortcut-row small {
-  overflow: hidden;
   color: var(--mp-muted);
   font-size: var(--mp-text-10);
   line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .settings-footer {
+  height: 42px;
   border-top: 1px solid var(--mp-border);
   padding-inline: var(--mp-space-5);
 }
@@ -4466,7 +4564,11 @@ fieldset.source-navigation {
   .command-footer > span:last-child {
     display: none;
   }
+}
 
+/* The inspector shares the document pane. At larger interface scales the
+ * sidebar can leave far less space than the window width suggests. */
+@container (width < 34em) {
   .settings-layout {
     grid-template-columns: 46px minmax(0, 1fr);
   }
@@ -4490,6 +4592,39 @@ fieldset.source-navigation {
 
   .theme-palette-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .theme-mode-grid button {
+    flex-direction: column;
+  }
+}
+
+@container (height < 22em) {
+  .settings-header,
+  .settings-footer {
+    height: calc(var(--mp-control-height) + var(--mp-space-3));
+  }
+
+  .settings-header span,
+  .settings-section-heading p {
+    display: none;
+  }
+
+  .settings-nav {
+    gap: 0;
+    padding-block: var(--mp-space-2);
+  }
+
+  .settings-nav button {
+    line-height: 1.15;
+  }
+
+  .settings-content {
+    padding-block: var(--mp-space-4);
+  }
+
+  .settings-content section {
+    gap: var(--mp-space-5);
   }
 }
 
@@ -4647,8 +4782,13 @@ fieldset.source-navigation {
 
   .view-btn span,
   .status-stats,
-  .document-actions .reading-label {
+  .document-actions .reading-label:not(.raw-markdown),
+  .document-actions .raw-markdown svg {
     display: none;
+  }
+
+  .document-actions .raw-markdown {
+    margin-inline-end: 0;
   }
 
   .view-btn {
@@ -4919,6 +5059,11 @@ fieldset.source-navigation {
 }
 @media (max-width: 480px) {
   .update-versions {
+    grid-template-columns: 1fr;
+  }
+}
+@container (width < 27em) {
+  .settings-content .update-versions {
     grid-template-columns: 1fr;
   }
 }

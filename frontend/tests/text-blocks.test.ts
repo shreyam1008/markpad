@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { countText, exceedsHighlightLimit, findText, textBlocks } from "../src/preview/text-blocks";
+import {
+  countText,
+  exceedsHighlightLimit,
+  findTerm,
+  findText,
+  textBlocks,
+} from "../src/preview/text-blocks";
 import { outlineFromMarkdown } from "../src/workspace/documents";
 
 describe("large text processing", () => {
@@ -19,12 +25,33 @@ describe("large text processing", () => {
 
   test("find wraps backwards and uses the original Unicode and literal query offsets", () => {
     const text = "İ [Day] 🪶 [day]";
+    expect(findText(text, "[day]", 0, false, true)).toEqual({
+      count: 1,
+      index: 0,
+      position: text.lastIndexOf("[day]"),
+    });
+    expect(findText(text, "[DAY]", 0, true, true).count).toBe(0);
     expect(findText(text, "[day]", 0)).toEqual({ count: 2, index: 0, position: 2 });
     expect(findText(text, "[Day]", 0, true)).toEqual({
       count: 2,
       index: 1,
       position: text.lastIndexOf("[day]"),
     });
+  });
+  test("Find accepts a short single-line selection and preserves deliberate spacing", () => {
+    expect(findTerm(" value[0] ")).toBe(" value[0] ");
+    expect(findTerm("🪶".repeat(128))).toHaveLength(256);
+    for (const selection of [
+      "",
+      " \t ",
+      "one\ntwo",
+      "one\rtwo",
+      "a\u2028b",
+      "a\u2029b",
+      "a".repeat(257),
+    ]) {
+      expect(findTerm(selection)).toBe("");
+    }
   });
   test("retains every byte and newline across blocks", () => {
     for (const text of ["", "a\r\nb\n", "x".repeat(100000), "a😀\r\n".repeat(100000)]) {

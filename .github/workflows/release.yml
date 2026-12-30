@@ -12,7 +12,7 @@ jobs:
   version:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Reject version mismatches
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -26,13 +26,13 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - name: Install build dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -60,6 +60,7 @@ jobs:
         run: bash .github/scripts/linux-ui-smoke.sh
       - name: Build deb
         run: |
+          umask 022
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p build/deb/DEBIAN build/deb/usr/bin build/deb/usr/share/applications build/deb/usr/share/icons/hicolor/scalable/apps build/deb/usr/share/metainfo
           cp dist/markpad build/deb/usr/bin/markpad
@@ -77,7 +78,7 @@ jobs:
           Description: Small native Markdown notepad with split view and session restore
           EOF
           sed -i 's/^[[:space:]]*//' build/deb/DEBIAN/control
-          dpkg-deb --build build/deb "dist/markpad_${VERSION}_amd64.deb"
+          dpkg-deb --root-owner-group --build build/deb "dist/markpad_${VERSION}_amd64.deb"
       - name: Build AppImage
         run: |
           mkdir -p build/Markpad.AppDir/usr/bin build/Markpad.AppDir/usr/share/applications build/Markpad.AppDir/usr/share/icons/hicolor/scalable/apps build/Markpad.AppDir/usr/share/metainfo
@@ -103,7 +104,7 @@ jobs:
           "$image" --appimage-extract > /dev/null
           cmp "$GITHUB_WORKSPACE/dist/markpad" squashfs-root/usr/bin/markpad
           test "$(./squashfs-root/AppRun --version)" = "$version"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: |
@@ -115,13 +116,13 @@ jobs:
     needs: version
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - name: Install frontend dependencies
         working-directory: frontend
         run: bun install --frozen-lockfile
@@ -168,7 +169,7 @@ jobs:
           $version = "${{ github.ref_name }}".TrimStart("v")
           (Get-Content packaging/windows/installer.nsi) -replace '@VERSION@', $version | Set-Content packaging/windows/installer.nsi
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /DBASEDIR="$($env:GITHUB_WORKSPACE)" packaging\windows\installer.nsi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
@@ -180,13 +181,13 @@ jobs:
     needs: version
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - name: Install frontend dependencies
         working-directory: frontend
         run: bun install --frozen-lockfile
@@ -215,7 +216,7 @@ jobs:
           test -f "dist/Markpad.dmg"
       - name: Zip app bundle as fallback
         run: cd dist && zip -r Markpad-macOS.zip Markpad.app
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: |
@@ -226,19 +227,79 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [linux, windows, macos, snap]
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: artifacts/**/*
           fail_on_unmatched_files: true
           body: |
-            ## What's new in ${{ github.ref_name }}
+            ## Quillpane ${{ github.ref_name }} · Finding your place
 
-            - Read more lines at once. Viewer and Markdown Source hide the editing caret and current-line highlight. Selections use one color across text and line breaks.
-            - Jump to a line, page through the document, copy a selection and zoom from the status bar. Switch between numbered Viewer and Editor without losing your place.
-            - Open Format from the document bar in Markdown Editor or Split. Find opens over the page, and Preview shows bullets and numbered lists again. [Reading and editing guide](https://github.com/shreyam1008/markpad/blob/${{ github.ref_name }}/docs/behavior.md#views).
+            - Select text and press **Ctrl/Cmd+F** to find it, including a phrase that spans Markdown formatting in Preview. Use **Aa** to match case. Large-file previews always match case.
+            - Try **Ctrl/Cmd+G** and `12:4` for line 12, column 4 in a numbered editor or buffered view. Disk-backed previews accept line numbers.
+            - Switch between **Editor**, **Split** and **Preview** in Markdown. The old Source view is now **More → View raw Markdown (read-only)**. It keeps line numbers, folding and saved sessions.
+            - Reopen closed saved files with **Ctrl/Cmd+Shift+T**. Save As now adds the destination to Recents. Search **Settings → Keyboard** by action or key combination.
+            - Quillpane now uses Wails 3.2 and Mermaid 13. Diagrams still work offline. [Reading and editing guide](https://github.com/shreyam1008/markpad/blob/${{ github.ref_name }}/docs/behavior.md#views).
+
+            ## Desktop performance
+
+            A 13 KB Markdown note appeared **91.5 ms sooner** in the median run. It opened faster in all eight pairs, as did switching between two open 3 MiB JSON files. Here are the Linux results, including the workloads that took longer.
+
+            | Workload | 0.15.6 | 0.15.7 | Change |
+            |---|---:|---:|---:|
+            | Markdown, first content | 946.9 ms | 855.4 ms | −9.7% |
+            | 5 MiB JSON, first content | 868.5 ms | 862.8 ms | −0.7% |
+            | 128 MiB log, first content | 820.6 ms | 831.6 ms | +1.3% |
+            | Switch between two 3 MiB JSON files | 40.5 ms | 36.0 ms | −11.1% |
+            | Cycle through three 3 MiB JSON files, per switch | 52.25 ms | 47.0 ms | −10.0% |
+            | Type 24 spaces in 37,000 lines of text | 302.5 ms | 303.0 ms | +0.2% |
+            | Type 24 spaces near the 8 MiB JSON limit | 227.5 ms | 221.0 ms | −2.9% |
+            | JSON highlighting returns after typing | 4.69 s | 4.58 s | −2.5% |
+
+            Typing varied in both directions. All 32 recovery drafts matched the typed bytes. **Memory after editing went up**: median process-tree PSS rose from 246.2 to 252.1 MiB for text and from 275.0 to 283.8 MiB for JSON. In a separate test, the live Go heap stayed level after the first of 12 successive draft writes. All 96 writes matched. Drafts, saved views and history were checked across the upgrade.
+
+            **Download and startup sizes.** The stripped local Linux executable shrank from 19,219,616 to 16,439,584 bytes (−14.5%). The offline diagram script shrank from 5,606,737 to 2,653,976 bytes (−52.7%). Linux and Windows load it on the first diagram. Initial JavaScript and CSS grew from 1,682,852 to 1,713,194 bytes (+1.8%). macOS keeps a combined bundle.
+
+            ### How this compares with earlier releases
+
+            Each column shows a separate before → after comparison in milliseconds. Use the two numbers within a column together: the same version can give different timings in a later run.
+
+            | Median time, ms | 0.15.4 → 0.15.5 | 0.15.5 → 0.15.6 | 0.15.6 → 0.15.7 |
+            |---|---:|---:|---:|
+            | Markdown, first content | 990 → 945 | 974 → 960 | 946.9 → 855.4 |
+            | 128 MiB log, first content | 856 → 809 | 843 → 835 | 820.6 → 831.6 |
+            | Two-file JSON switch | 39.5 → 37.5 | 39.5 → 39.5 | 40.5 → 36.0 |
+            | 24 keys in plain text | 1,734 → 301 | 301.5 → 302.5 | 302.5 → 303.0 |
+            | 24 keys in large JSON | 926 → 221 | 220 → 234 | 227.5 → 221.0 |
+
+            These are local Linux/WebKitGTK medians. The latest comparison used 96 offline launches, fresh profiles and eight alternating pairs per workload. Earlier comparisons used three pairs for opening and switching, and three or eight pairs for typing. Other machines and WebViews may differ.
+
+            ### Inside the Go app
+
+            Quillpane now reserves space for bounded file reads and writes compact history snapshots. Six alternating benchmark pairs on a warm filesystem cache isolated those changes using Go 1.27.5.
+
+            | Operation | Time before → after | Go allocation per operation |
+            |---|---:|---:|
+            | Read 8 MiB | 5.23 → 2.84 ms (−45.6%) | 16.28 → 8.01 MiB (−50.8%) |
+            | Save a roughly 8 MiB snapshot | 14.94 → 11.07 ms (−25.9%) | 19.77 → 17.10 MiB (−13.5%) |
+
+            ### For developers: Bun 1.5
+
+            The installed Go executable embeds the frontend. Your operating system's WebView runs its JavaScript. You need neither Bun nor Node.js to use Quillpane. Bun's ahead-of-time compilation for Bun executables does not apply to this WebView app.
+
+            Bun's built-in checker, linter and formatter replace three development packages. On unchanged source, the five production assets were byte-for-byte identical. Direct frontend dependencies fell from 31 to 28. Installed dependency files went from 185.7 to 114.4 MiB (−38.4%), using 230.1 → 157.2 MiB in filesystem blocks (−31.7%).
+
+            | Median of ten paired runs | Standalone tools | Bun built-ins | Change |
+            |---|---:|---:|---:|
+            | Strict TypeScript check | 180.2 ms | 56.8 ms | −68.5% |
+            | Lint | 108.9 ms | 47.9 ms | −56.0% |
+            | Format check | 44.7 ms | 6.9 ms | −84.6% |
+            | Frontend build with type check | 409.9 ms | 286.8 ms | −30.0% |
+            | Full frontend checks and tests | 3,060.2 ms | 2,820.0 ms | −7.8% |
+
+            [Measurements, methods and earlier versions](https://github.com/shreyam1008/markpad/blob/${{ github.ref_name }}/BUNDLE_BUDGET.md#quillpane-0157-2026-12-30) · [Changes since 0.15.6](https://github.com/shreyam1008/markpad/compare/v0.15.6...${{ github.ref_name }})
 
             ## Install
 

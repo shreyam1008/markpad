@@ -1,4 +1,4 @@
-import { detectPlatform, getHotkeyManager } from "@tanstack/react-hotkeys";
+import { getHotkeyManager } from "@tanstack/react-hotkeys";
 import { useMemo, useState } from "react";
 
 import { PRODUCT_NAME } from "../brand";
@@ -12,7 +12,7 @@ import {
   type ThemeMode,
   type ThemePalette,
 } from "../preferences";
-import { shortcutDisplay, type ShortcutGroup } from "../shortcuts";
+import { shortcutDisplay, shortcutLabel, type ShortcutGroup } from "../shortcuts";
 import { HelpContent } from "./HelpContent";
 import {
   Check,
@@ -98,20 +98,29 @@ export function SettingsPanel({
   onBeforeInstall,
 }: Props) {
   const [category, setCategory] = useState<SettingsCategory>("appearance");
+  const [shortcutFilter, setShortcutFilter] = useState("");
+  const term = shortcutFilter.trim().toLowerCase();
   const hotkeys = useMemo(() => Array.from(getHotkeyManager().registrations.state.values()), []);
   const shortcutGroups = useMemo(
     () =>
       shortcutGroupOrder
         .map((group) => ({
           group,
-          shortcuts: hotkeys.filter(
-            (registration) =>
-              registration.options.meta?.group === group &&
-              registration.options.meta.showInSettings !== false,
-          ),
+          shortcuts: hotkeys.flatMap(({ id, options: { meta }, hotkey }) => {
+            if (meta?.group !== group || meta.showInSettings === false) return [];
+            const keys = shortcutDisplay(hotkey, meta.displayKey);
+            if (
+              term &&
+              ![meta.name, meta.description, group, keys].some((text) =>
+                text?.toLowerCase().includes(term),
+              )
+            )
+              return [];
+            return [{ id, keys, name: meta.name, description: meta.description }];
+          }),
         }))
         .filter(({ shortcuts }) => shortcuts.length > 0),
-    [hotkeys],
+    [hotkeys, term],
   );
   const shortcutCount = shortcutGroups.reduce((total, group) => total + group.shortcuts.length, 0);
 
@@ -141,6 +150,8 @@ export function SettingsPanel({
             <button
               key={id}
               type="button"
+              aria-label={label}
+              title={label}
               className={category === id ? "active" : undefined}
               aria-current={category === id ? "page" : undefined}
               onClick={() => setCategory(id)}
@@ -151,7 +162,7 @@ export function SettingsPanel({
           ))}
         </nav>
 
-        <div className="settings-content">
+        <div className="settings-content" key={category}>
           {category === "help" ? (
             <section className="settings-category" aria-label="Help and updates">
               <div className="settings-section-heading">
@@ -384,39 +395,42 @@ export function SettingsPanel({
             <section aria-labelledby="settings-keyboard-title">
               <div className="settings-section-heading">
                 <h2 id="settings-keyboard-title">Keyboard</h2>
-                <p>
-                  These are the live TanStack registrations used by {PRODUCT_NAME}, its menus, and
-                  the command palette.
-                </p>
+                <p>Look up a command by name or key combination.</p>
               </div>
-              <div className="settings-info-card shortcut-summary">
-                <Keyboard />
-                <div>
-                  <strong>{shortcutCount} active shortcuts</strong>
-                  <span>
-                    {detectPlatform() === "mac"
-                      ? "Command is shown for Mod on macOS."
-                      : "Ctrl is shown for Mod on Windows and Linux."}
-                  </span>
-                </div>
+              <div className="shortcut-filter">
+                <input
+                  type="search"
+                  aria-label="Search keyboard shortcuts"
+                  placeholder={`Try “save” or ${shortcutLabel("file.save")}`}
+                  value={shortcutFilter}
+                  spellCheck={false}
+                  onChange={(event) => setShortcutFilter(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || !shortcutFilter || event.nativeEvent.isComposing)
+                      return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setShortcutFilter("");
+                  }}
+                />
+                <output className="settings-footnote" aria-live="polite">
+                  {shortcutCount
+                    ? `${shortcutCount} ${shortcutCount === 1 ? "shortcut" : "shortcuts"}`
+                    : "No shortcuts found. Try a different name or key."}
+                </output>
               </div>
               <div className="shortcut-groups">
                 {shortcutGroups.map(({ group, shortcuts }) => (
                   <fieldset key={group} className="shortcut-group">
                     <legend>{group}</legend>
                     <div className="shortcut-list">
-                      {shortcuts.map((registration) => (
-                        <div className="shortcut-row" key={registration.id}>
+                      {shortcuts.map(({ id, keys, name, description }) => (
+                        <div className="shortcut-row" key={id}>
                           <span>
-                            <strong>{registration.options.meta?.name}</strong>
-                            <small>{registration.options.meta?.description}</small>
+                            <strong>{name}</strong>
+                            <small>{description}</small>
                           </span>
-                          <kbd>
-                            {shortcutDisplay(
-                              registration.hotkey,
-                              registration.options.meta?.displayKey,
-                            )}
-                          </kbd>
+                          <kbd>{keys}</kbd>
                         </div>
                       ))}
                     </div>
@@ -448,8 +462,8 @@ export function SettingsPanel({
                 <div>
                   <strong>File handling</strong>
                   <span>
-                    Markdown has Editor, Split, Preview, and Source. Text and code have Editor and
-                    read-only Viewer. Other file types have dedicated previews or open externally.
+                    Markdown has Editor, Split and Preview. To read with line numbers, choose More →
+                    View raw Markdown. Text and code have Editor and a read-only Viewer.
                   </span>
                 </div>
               </div>

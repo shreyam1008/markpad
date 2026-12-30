@@ -127,6 +127,12 @@ export function availableViews(type: FileType, note?: NoteInfo): ViewMode[] {
   return ["markdown", "viewer"];
 }
 
+// Raw Markdown stays available through More and persisted sessions. The
+// document bar and Cycle view shortcut share just the everyday choices.
+export function toolbarViews(modes: readonly ViewMode[]): ViewMode[] {
+  return modes.filter((mode) => mode !== "source");
+}
+
 export function defaultView(note?: NoteInfo): ViewMode {
   if (!note) return "markdown";
   const supported = availableViews(fileType(note.path, note.kind), note);
@@ -139,7 +145,7 @@ export function defaultView(note?: NoteInfo): ViewMode {
 export function viewLabel(type: FileType, mode: ViewMode): string {
   if (mode === "markdown") return "Editor";
   if (mode === "split") return "Split";
-  if (mode === "source") return "Source";
+  if (mode === "source") return "Raw Markdown";
   if (type === "md") return "Preview";
   return "Viewer";
 }

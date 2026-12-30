@@ -11,13 +11,24 @@ Object.assign(globalThis, {
   Node: window.Node,
   NodeFilter: window.NodeFilter,
   CSS: window.CSS,
+  HTMLElement: window.HTMLElement,
+  Element: window.Element,
+  getComputedStyle: window.getComputedStyle.bind(window),
+  DOMParser: window.DOMParser,
+  XMLSerializer: window.XMLSerializer,
 });
 const { renderMarkdown, parseMarkdown, renderCode, escapeHTML } =
   await import("../../src/preview/render");
 const { default: DOMPurify } = await import("dompurify");
 const { diskSelection, previewSelection } = await import("../../src/preview/clipboard");
-const { findPreview, markdownPosition, previewHeading, previewLocation, selectPreview } =
-  await import("../../src/preview/navigation");
+const {
+  findPreview,
+  markdownPosition,
+  previewHeading,
+  previewLocation,
+  selectPreview,
+  selectedPreviewText,
+} = await import("../../src/preview/navigation");
 const document = window.document;
 
 const cases = [
@@ -109,10 +120,19 @@ const markdown = "# Heading\r\n\r\nHello **target** again.\r\n\r\nHello **target
 article.innerHTML = renderMarkdown(markdown);
 selection.removeAllRanges();
 const first = findPreview(preview, "target", false, true);
+assert.equal(findPreview(preview, "TARGET", false, true, undefined, true).count, 0);
 const last = findPreview(preview, "target", true, false, first.match);
 assert.equal(last.index, 1, "previous wraps to the second rendered occurrence");
 assert.equal(selection.rangeCount, 0, "finding must not take over the native selection");
+const reversed = { anchor: last.match!.head, head: last.match!.anchor };
+assert.deepEqual(
+  findPreview(preview, "target", false, true, reversed).match,
+  reversed,
+  "refining the same Preview hit preserves the selected end",
+);
+assert.deepEqual(findPreview(preview, "target", false, false, reversed).match, first.match);
 selectPreview(preview, last.match!);
+assert.equal(selectedPreviewText(preview, current), "target");
 const location = () => previewLocation(preview, markdown, current);
 const index = markdown.replaceAll("\r\n", "\n").lastIndexOf("target");
 assert.deepEqual(
@@ -137,11 +157,16 @@ mixed.setStart(text, 0);
 mixed.setEnd(article.lastElementChild!.lastChild!, 4);
 selection.removeAllRanges();
 selection.addRange(mixed);
+assert.equal(selectedPreviewText(preview, current), "target aga");
 assert.deepEqual(
   location(),
   { anchor: index, head: index },
   "typing cannot replace hidden formatting",
 );
+article.innerHTML = `<b>start</b>${"a".repeat(257)}<i>end</i>`;
+selection.selectAllChildren(article);
+assert.equal(selectedPreviewText(preview, current), "", "large ranges never become Find queries");
+selection.removeAllRanges();
 for (const fixture of [
   "[first](https://example.org/target) **|target**",
   "![target](target) **|target**",
@@ -176,5 +201,24 @@ assert.deepEqual(
   { anchor: 4, head: 16 },
   "syntax spans don't change source coordinates",
 );
+const { renderMermaidDiagrams } = await import("../../src/preview/mermaid");
+const invalidDiagram = "not a diagram <img src=x>";
+// happy-dom can unwrap the first block during sanitization. Exercise both
+// fences in the body of a note, as well as the native first-block check.
+article.innerHTML = renderMarkdown(
+  "# Status\n\n```mermaid\nflowchart LR\nA[Draft] --> B[Ready]\n```\n\n" +
+    `\`\`\`mermaid\n${invalidDiagram}\n\`\`\``,
+);
+const diagrams = [...preview.querySelectorAll<HTMLElement>("[data-mermaid-diagram]")];
+assert.equal(diagrams.length, 2);
+await renderMermaidDiagrams(diagrams, () => true);
+assert.ok(diagrams[0].querySelector("svg")?.textContent?.includes("Ready"));
+assert.equal(diagrams[0].querySelector("foreignObject, script"), null);
+assert.ok(diagrams[1].classList.contains("mermaid-error"));
+assert.equal(diagrams[1].textContent, invalidDiagram);
+assert.equal(diagrams[1].childElementCount, 0, "invalid source stays plain text");
+assert.equal(article.querySelector("[aria-busy]"), null);
 await window.happyDOM.close();
-console.log("Preview DOM: sanitization, tree fidelity, selection, source mapping and Find passed");
+console.log(
+  "Preview DOM: sanitization, tree fidelity, selection, source mapping, Find and Mermaid passed",
+);

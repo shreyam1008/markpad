@@ -37,12 +37,32 @@ export function countText(content: string) {
   return { lines, words };
 }
 
+// Stay within the disk search's 1,024-byte UTF-8 limit even for multi-byte text.
+export const FIND_SELECTION_LIMIT = 256;
+
+export function findTerm(selection: string): string {
+  return selection.length <= FIND_SELECTION_LIMIT &&
+    selection.trim() &&
+    !/[\r\n\u2028\u2029]/.test(selection)
+    ? selection
+    : "";
+}
+
 /** Count all results, retaining only the next position rather than an unbounded match array. */
-export function findText(content: string, query: string, after: number, backward = false) {
+export function findText(
+  content: string,
+  query: string,
+  after: number,
+  backward = false,
+  caseSensitive = false,
+) {
   if (!query) return { count: 0, index: 0, position: -1 };
   // Match the original text so length-changing lowercasing (such as İ) can't
   // shift the selection away from the match.
-  const needle = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
+  const needle = new RegExp(
+    query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    caseSensitive ? "gu" : "giu",
+  );
   let count = 0;
   let first = -1;
   let last = -1;

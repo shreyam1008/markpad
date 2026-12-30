@@ -9,13 +9,13 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - name: Install build dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -42,7 +42,7 @@ jobs:
         run: bash .github/scripts/linux-ui-smoke.sh
       - name: Upload Linux UI smoke evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-ui-smoke
           path: |
@@ -64,13 +64,13 @@ jobs:
     env:
       CGO_LDFLAGS: ${{ matrix.os == 'macos-latest' && '-framework UniformTypeIdentifiers' || '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - name: Build embedded frontend
         working-directory: frontend
         run: bun install --frozen-lockfile && bun run build

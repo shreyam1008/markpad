@@ -386,6 +386,44 @@ func TestSaveAsSetsAbsolutePathAndPreservesExtension(t *testing.T) {
 	}
 }
 
+func TestHistoryReadsIndentedAndCompactSnapshotsTogether(t *testing.T) {
+	store, err := NewStoreAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const content = "  # café\r\n\"東京\" \\ <tag>\r\n"
+	if err := store.SaveSnapshot("doc", content, "save"); err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{
+  "timestamp": "2025-01-01T00:00:00Z",
+  "source": "open",
+  "bytes": 5,
+  "lines": 2,
+  "preview": "old",
+  "content": "old\r\n"
+}`
+	if err := os.WriteFile(filepath.Join(store.historyDir("doc"), "1735689600000000000.json"), []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := store.ListHistory("doc")
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("history = %v, %v", entries, err)
+	}
+	versions := map[string]string{"open": "old\r\n", "save": content}
+	for _, entry := range entries {
+		want, ok := versions[entry.Source]
+		if !ok {
+			t.Fatalf("unexpected history entry %q", entry.Source)
+		}
+		got, err := store.GetSnapshotContent("doc", entry.Timestamp)
+		if err != nil || got != want || entry.Bytes != len(want) {
+			t.Fatalf("%s: content = %q, bytes = %d, err = %v", entry.Source, got, entry.Bytes, err)
+		}
+		delete(versions, entry.Source)
+	}
+}
+
 func TestHistoryTimestampRoundTripPreservesNanoseconds(t *testing.T) {
 	store, err := NewStoreAt(t.TempDir())
 	if err != nil {

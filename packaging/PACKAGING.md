@@ -2,7 +2,7 @@
 
 Publisher: Shreyam Adhikari (`shreyam1008@gmail.com`)
 
-Release target: v0.15.6
+Release target: v0.15.7
 
 Current execution state and human gates: [publication checklist](PUBLICATION-TODO.md).
 
@@ -10,7 +10,7 @@ Current execution state and human gates: [publication checklist](PUBLICATION-TOD
 
 Follow the [one-push release procedure](../docs/releasing.md) after the native upgrade and package checks. `.github/workflows/release.yml` builds:
 
-- `markpad`, `markpad_0.15.6_amd64.deb`, and `Markpad.AppImage` for Linux. Wails 3 uses GTK3 and WebKitGTK 4.1 for these packages.
+- `markpad`, `markpad_0.15.7_amd64.deb`, and `Markpad.AppImage` for Linux. Wails 3 uses GTK3 and WebKitGTK 4.1 for these packages.
 - `markpad-setup.exe` for Windows, with the unchanged Markpad ICO embedded into both application and installer.
 - `Markpad.dmg` and `Markpad-macOS.zip`, with the unchanged Markpad ICNS in the app bundle.
 
@@ -30,11 +30,11 @@ available:
 ```sh
 sudo snap install snapcraft --classic
 snapcraft
-snap install --dangerous ./quillpane_0.15.6_amd64.snap
+snap install --dangerous ./quillpane_0.15.7_amd64.snap
 ```
 
 The release workflow checks the Snap version and publishes its SHA256 alongside
-all other platform artifacts. The compiler is the official Go 1.27.4 Linux
+all other platform artifacts. The compiler is the official Go 1.27.5 Linux
 archive, pinned by its published SHA256, because the Go Snap channel lags upstream.
 The snap declares the `io.github.markpad` session D-Bus namespace used by
 Wails 3 and retains the `markpad` WebKit profile directory.

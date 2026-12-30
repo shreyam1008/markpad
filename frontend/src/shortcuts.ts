@@ -17,6 +17,7 @@ export type ShortcutAction =
   | "save"
   | "saveas"
   | "close"
+  | "reopen"
   | "rename"
   | "delete"
   | "find"
@@ -139,6 +140,14 @@ export const SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
     "Save the current file to a new path.",
   ),
   shortcut("file.close", "Mod+W", "close", "File", "Close file", "Close the current file."),
+  shortcut(
+    "file.reopen",
+    "Mod+Shift+T",
+    "reopen",
+    "File",
+    "Reopen closed file",
+    "Reopen the last saved file you closed.",
+  ),
   shortcut("file.rename", "F2", "rename", "File", "Rename file", "Rename the current saved file."),
   shortcut(
     "file.delete",
@@ -171,7 +180,7 @@ export const SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
     "find",
     "Navigation",
     "Find in file",
-    "Search the current document or preview.",
+    "Start a search with the selected text.",
   ),
   shortcut(
     "navigation.line",
@@ -179,7 +188,7 @@ export const SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
     "line",
     "Navigation",
     "Go to line",
-    "Focus the line number field in a numbered view.",
+    "Enter a line number or line:column in a numbered view.",
   ),
   shortcut(
     "navigation.history",
@@ -244,7 +253,7 @@ export const SHORTCUTS: ReadonlyArray<ShortcutDefinition> = [
     "toggleview",
     "View",
     "Cycle view",
-    "Move through the available views.",
+    "Move through the views on the document bar.",
   ),
   shortcut(
     "view.sidebar",

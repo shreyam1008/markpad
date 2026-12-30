@@ -1,5 +1,6 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- command palettes use the ARIA combobox/listbox pattern rather than native select semantics. */
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { fuzzyMatch, rankPaletteFiles } from "../commands";
 import { useDialogFocus } from "../ui/dialog-focus";
@@ -101,7 +102,7 @@ export function CommandPalette({ scope, notes, activeId, actions, onClose, onAct
             ];
           })
           .sort((a, b) => b.score - a.score);
-    return [...files.slice(0, 60), ...commands.slice(0, 20)];
+    return [...files.slice(0, 60), ...commands];
   }, [actions, activeId, query, notes, onActivate, scope]);
 
   useEffect(() => {
@@ -120,7 +121,10 @@ export function CommandPalette({ scope, notes, activeId, actions, onClose, onAct
         : "Search files and actions";
 
   const run = async (result: Result) => {
-    onClose();
+    // WebKit clears the selection in inert panes. Unmount the palette and
+    // let useDialogFocus restore it before a command reads the document.
+    flushSync(onClose);
+    await Promise.resolve();
     await result.run();
   };
 
@@ -159,6 +163,12 @@ export function CommandPalette({ scope, notes, activeId, actions, onClose, onAct
               setSelection(0);
             }}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Home" || event.key === "End") {
+                if (query || !results.length) return;
+                event.preventDefault();
+                setSelection(event.key === "Home" ? 0 : results.length - 1);
+              }
               if (event.key === "ArrowDown") {
                 event.preventDefault();
                 setSelection((value) =>

@@ -758,6 +758,7 @@ func (a *App) saveAsDialogLocked(doc *session.Document, content string) (Session
 	if err := a.store.SaveAs(doc, path, content); err != nil {
 		return a.sessionStateLocked(), err
 	}
+	a.sess.AddRecent(doc.Path)
 	a.sess.RememberViewMode(doc, doc.ViewMode)
 	a.recordBackgroundError("session persistence", a.store.SaveSnapshot(doc.ID, content, "save-as"))
 	if err := a.store.Save(a.sess); err != nil {

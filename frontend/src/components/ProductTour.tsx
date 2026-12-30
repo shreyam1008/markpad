@@ -48,7 +48,7 @@ const steps: DriveStep[] = [
     popover: {
       title: "Editor and reading views",
       description:
-        "Click or select text in Viewer, then choose Editor to continue there. Markdown also has rendered Preview, raw Source, and Split for editing beside the preview.",
+        "Select text in Viewer or Preview, then choose Editor to continue there. In Markdown, Split shows both sides. Choose More → View raw Markdown to read with line numbers.",
     },
   },
   {
@@ -80,7 +80,7 @@ const steps: DriveStep[] = [
     popover: {
       title: "Find within this file",
       description:
-        "Use Ctrl+F (Command+F on macOS) in Editor or a reading view. Press Enter for the next match, Shift+Enter for the previous one, and Escape to return to the text.",
+        "Select a word and press Ctrl+F (Command+F on macOS) to find it. Enter moves forward, Shift+Enter moves back and Escape returns to the text.",
     },
   },
   {

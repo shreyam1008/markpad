@@ -10,6 +10,141 @@ Quillpane uses Go, Wails and the OS WebView. Go embeds only the generated produc
 
 See [task planning and calendar](docs/tasks-release-design-2026-09.md) for earlier sizes, and the [badge/shared-renderer follow-up](docs/performance-followup-2026-09.md) for large-code measurements.
 
+## Quillpane 0.15.7, 2026-12-30
+
+### Bun 1.5 development tools
+
+Both isolated installs used Bun 1.5.0 on Linux amd64 and the same source
+before the Markdown toolbar change. The baseline used TypeScript 7.1.2,
+Oxlint 1.100.0 and Oxfmt 0.85.0. Switching to Bun's built-ins reduced the
+direct frontend package count from 31 to 28. The `node_modules` trees
+measured **185.7 → 114.4 MiB** in file sizes (−38.4%) and **230.1 →
+157.2 MiB** in allocated blocks (−31.7%). The latter depends on the filesystem,
+shared links and package cache.
+
+Median wall time for `bun run` in `frontend/`, with one warmup and ten
+alternating pairs per command, network disabled:
+
+| Command | Standalone tools | Bun built-ins | Change |
+|---|---:|---:|---:|
+| `typecheck` | 180.2 ms | 56.8 ms | −68.5% |
+| `lint` | 108.9 ms | 47.9 ms | −56.0% |
+| `fmt:check` | 44.7 ms | 6.9 ms | −84.6% |
+| `build` including type check | 409.9 ms | 286.8 ms | −30.0% |
+| `check` including tests | 3,060.2 ms | 2,820.0 ms | −7.8% |
+
+Each command finished faster in all ten pairs. Both installs used the
+same strict project, 179 configured lint rules and 98 formatting inputs.
+Both checkers rejected nullability, implicit `any`, invalid JSX
+and primitive type errors in a separate fixture. The new lint script also
+fails on warnings, verified with an image missing its `alt` attribute.
+Both format checks rejected the unformatted fixture. All five production
+assets had identical SHA-256 digests across toolchains. Removing development
+packages alone makes no difference to the installed app.
+
+### Desktop build
+
+Local production builds use Go 1.27.5, Wails 3.2.0 and Bun 1.5.0.
+The [dependency refresh](docs/dependencies.md) adds no direct dependencies.
+
+| Artifact | Bytes |
+|---|---:|
+| Stripped Linux amd64 executable | 16,439,584 |
+| Local Debian amd64 package | 5,389,776 |
+| Local x86-64 AppImage | 6,644,928 |
+| Cross-built Windows amd64 executable | 16,869,376 |
+| Cross-built Windows arm64 executable | 15,870,464 |
+| Linux and Windows initial JavaScript | 1,545,137 |
+| Linux and Windows CSS | 168,057 |
+| Linux and Windows deferred Mermaid script | 2,653,976 |
+| macOS combined JavaScript | 4,211,954 |
+| macOS CSS | 168,938 |
+
+Compared with the local 0.15.6 build, the Linux executable shrank by
+2,780,032 B (14.5%). The initial JavaScript grew by 45,780 B and CSS
+shrank by 15,438 B, a net increase of 1.8% in startup assets. The deferred
+Mermaid 13 script shrank by 52.7%. Linux and Windows load it only on
+the first diagram. macOS keeps the combined entry; only its frontend
+was built on Linux.
+
+### Large-file reads and history
+
+Compared with the same Go 1.27.5 build before these two changes, reserving
+the size reported by the open file cut allocation per 8 MiB read by 50.8%.
+An independent limit still rejects a file that grows beyond the cap during
+the read. Saving a compact JSON snapshot removes the indentation pass.
+Both 0.15.6 and 0.15.7 opened a mixed history with the original Unicode,
+CRLFs and edits intact in a Linux upgrade and downgrade test.
+
+| Operation | Median time | Go bytes allocated per operation |
+|---|---:|---:|
+| Read an 8 MiB regular file | 5.23 → 2.84 ms (−45.6%) | 16.28 → 8.01 MiB |
+| Save an approximately 8 MiB history snapshot | 14.94 → 11.07 ms (−25.9%) | 19.77 → 17.10 MiB |
+
+Six alternating pairs of five operations per build used a warm filesystem
+cache. Allocation totals measure temporary Go heap traffic. The process
+memory measurements below also include the desktop bridge and WebView.
+To repeat the two benchmarks after building the frontend:
+
+```sh
+go test -tags production,gtk3 -run '^$' -bench '^Benchmark(ReadBounded|Snapshot)$' -benchtime=5x -benchmem .
+```
+
+### Desktop runtime
+
+Eight paired trials for each of six workloads compared instrumented
+builds of 0.15.6 and 0.15.7 on Linux amd64 with GTK 3.24.52 and
+WebKitGTK 2.52.6 under Xvfb. All 96 launches used fresh profiles with
+networking disabled. Run order alternated. Values are medians; percentages
+use the unrounded times.
+
+First content measures from process start through two animation frames
+after text appears in the viewer. Memory is the proportional set size
+(PSS) of the whole process tree, sampled about 550 ms later.
+
+| File | First content, ms | Change | PSS, MiB |
+|---|---:|---:|---:|
+| 13 KB Markdown | 946.9 → 855.4 | −9.7% | 221.0 → 220.8 |
+| 5 MiB synthetic JSON | 868.5 → 862.8 | −0.7% | 234.0 → 234.9 |
+| 128 MiB disk-backed log | 820.6 → 831.6 | +1.3% | 217.8 → 219.0 |
+
+Markdown appeared sooner in all eight pairs. The disk-backed log took
+longer in seven. Warm switches between two 3 MiB JSON buffers improved
+in all eight pairs (**40.5 → 36.0 ms**, −11.1%). Cycling through three
+improved in seven (**52.25 → 47.0 ms**, −10.0%).
+
+The editing test appended 24 spaces at the end of each file. It timed
+the first input through the second frame after the final input, then
+checked the recovery file byte for byte. All 32 drafts matched. Settled
+PSS was sampled 750 ms after recovery and, for JSON, the return of visible
+syntax highlighting.
+
+| File | 24-key burst, ms | Change | Settled PSS, MiB |
+|---|---:|---:|---:|
+| 37,000-line plain text | 302.5 → 303.0 | +0.2% | 246.2 → 252.1 |
+| Near the 8 MiB JSON editing limit | 227.5 → 221.0 | −2.9% | 275.0 → 283.8 |
+
+Typing times varied in both directions. JSON highlighting returned in
+4.69 → 4.58 seconds after the burst. Settled memory increased in all
+eight pairs for both formats, by about **6 MiB for text** and **9 MiB
+for JSON** when comparing the medians.
+
+Four additional pairs per format sampled the native host and WebKit
+processes separately. Before the recovery write, the host's median PSS
+was lower in 0.15.7. After recovery, the median paired change in host PSS
+was +4.6 MiB for text and +11.4 MiB for JSON. The corresponding WebKit
+content process changes were +0.4 and −0.1 MiB.
+
+To check whether that gap kept growing, two more pairs per format made
+12 separate edits per launch with Go garbage collection tracing enabled.
+Each edit waited for a matching recovery draft before the next keystroke.
+All 96 writes matched and the source files stayed unchanged. In 0.15.7
+the Go heap reported live at the last collection held at 6 MB for text
+and 25 MB for JSON across the 12 writes (0.15.6: 2 MB and 9 MB).
+The higher memory use appeared on the first write. It did not grow by
+another document's worth on each edit. This short test does not establish
+long-term memory use.
+
 ## Quillpane 0.15.6, 2026-12-30
 
 The stripped local Linux amd64 build is **19,219,616 B** (+12,288 B

@@ -25,13 +25,17 @@ describe("unified shortcuts", () => {
       readFile(new URL("../../main.go", import.meta.url), "utf8"),
       readFile(new URL("../src/App.tsx", import.meta.url), "utf8"),
     ]);
-    const nativeActions = [...main.matchAll(/EventsEmit\(app\.ctx, "menu:([^"]+)"\)/g)].map(
-      ([, action]) => action,
-    );
-    for (const action of nativeActions) {
+    const items = [...main.matchAll(/add\(\w+, "[^"]+", "([^"]*)", "(\w+)"\)/g)];
+    expect(items.map(([, , action]) => action)).toContain("reopen");
+    expect(items.map(([, , action]) => action)).toContain("line");
+    for (const [, keys, action] of items) {
       expect(app).toMatch(new RegExp(`\\n\\s+${action}(?::|,)`));
-      expect(app).toContain(`"${action}"`);
+      if (keys) {
+        const registration = SHORTCUTS.find((shortcut) => shortcut.action === action);
+        expect(registration?.hotkey, action).toBe(`Mod+${keys}`);
+      }
     }
+    expect(app).toContain('runtime.EventsOn("menu:action"');
     expect(app).toContain("createHotkeyDefinitions");
     expect(app).not.toMatch(/shortcut:\s*"Ctrl/i);
   });

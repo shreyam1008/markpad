@@ -7,6 +7,8 @@ import {
   fileType,
   isReadOnly,
   outlineFromMarkdown,
+  toolbarViews,
+  viewLabel,
 } from "../src/workspace/documents";
 import type { NoteInfo } from "../src/workspace/types";
 
@@ -69,6 +71,20 @@ describe("document rules", () => {
     expect(availableViews("code", note({ largeEditor: true }))).toEqual(["markdown", "viewer"]);
     expect(availableViews("text", note({ largeEditor: true }))).toEqual(["markdown", "viewer"]);
     expect(availableViews("pdf")).toEqual(["viewer"]);
+  });
+
+  test("shows three Markdown choices while retaining read-only source for More and saved sessions", () => {
+    const modes = availableViews("md");
+    expect(toolbarViews(modes).map((mode) => viewLabel("md", mode))).toEqual([
+      "Editor",
+      "Split",
+      "Preview",
+    ]);
+    expect(modes).toContain("source");
+    expect(viewLabel("md", "source")).toBe("Raw Markdown");
+    expect(toolbarViews(availableViews("code"))).toEqual(["markdown", "viewer"]);
+    expect(toolbarViews(availableViews("md", note({ previewOnly: true })))).toEqual(["viewer"]);
+    expect(toolbarViews(availableViews("md", note({ largeEditor: true })))).toEqual(["markdown"]);
   });
 
   test("new drafts edit while saved files view", () => {

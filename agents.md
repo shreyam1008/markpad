@@ -29,9 +29,9 @@ Read `BUNDLE_BUDGET.md` before adding a dependency or allocation-heavy feature.
 
 | Layer | Technology |
 |---|---|
-| Desktop | Go 1.27.4+, Wails 3.1.0, native menus/dialogs, OS webview |
+| Desktop | Go 1.27.5+, Wails 3.2.0, native menus/dialogs, OS webview |
 | Frontend | React 19, strict TypeScript, HTML entry point |
-| Build and tests | Bun 1.4.5, Bun bundler/test runner, TypeScript |
+| Build and tests | Bun 1.5.0 built-in TypeScript checker, linter, formatter, bundler and test runner |
 | Styling | Tailwind CSS 4 plus focused CSS in `frontend/src/styles.css` |
 | Markdown | Marked, DOMPurify, highlight.js |
 | Icons | Statically imported Lucide icon nodes |
@@ -105,7 +105,7 @@ Task files opt in with `<!-- quillpane:tasks -->` on their first line. New → T
 
 | Family | Behavior |
 |---|---|
-| Markdown (`md`, `markdown`, `mdx`) | Editor, Split, rendered Preview, and read-only Source; Format menu |
+| Markdown (`md`, `markdown`, `mdx`) | Editor, Split and rendered Preview; Format menu; More → View raw Markdown (read-only, persisted as `source`) |
 | Code/config | Editor and read-only Viewer; bounded offline highlighting |
 | Text/log/CSV | Numbered Editor and read-only Viewer |
 | Image | Local inline preview; read-only |
@@ -201,6 +201,7 @@ simultaneous publication or silently leaving an old store release behind.
 
 | Version | Highlights |
 |---|---|
+| 0.15.7 | Three primary Markdown views, selected-text Find, Match case, line and column jumps, reopen closed files, Wails 3.2 and Bun 1.5 |
 | 0.15.6 | Read-only selection, compact document and status bars, floating Format and Find, Markdown list markers |
 | 0.15.5 | Visible selections, copy feedback, editing at the Viewer position, Markdown block edits, recent tab Undo and lower typing latency |
 | 0.15.4 | Numbered Editor and Viewer for TXT and JSON, with undoable JSON formatting and display-only indentation |

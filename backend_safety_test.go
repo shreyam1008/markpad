@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,6 +48,37 @@ func TestCanonicalPathResolvesEquivalentPaths(t *testing.T) {
 	want := canonicalPath(path)
 	if got := canonicalPath(indirect); got != want {
 		t.Fatalf("canonicalPath() = %q, want %q", got, want)
+	}
+}
+
+func TestReadFileWithinLimitPreservesExactBytes(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "note.md")
+	for _, content := range [][]byte{nil, []byte("café\r\n東京\n"), bytes.Repeat([]byte("a"), maxEditableFileSize)} {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		data, err := readFileWithinLimit(path, int64(len(content)))
+		if err != nil || !bytes.Equal(data, content) {
+			t.Fatalf("at limit %d: got %d bytes, err = %v", len(content), len(data), err)
+		}
+	}
+}
+
+func BenchmarkReadBounded(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "document.txt")
+	content := bytes.Repeat([]byte("a"), maxEditableFileSize)
+	if err := os.WriteFile(path, content, 0o600); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.SetBytes(int64(len(content)))
+	for b.Loop() {
+		data, err := readFileWithinLimit(path, maxEditableFileSize)
+		if err != nil || len(data) != len(content) {
+			b.Fatalf("read %d bytes: %v", len(data), err)
+		}
 	}
 }
 

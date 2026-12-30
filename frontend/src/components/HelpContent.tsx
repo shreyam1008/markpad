@@ -64,9 +64,10 @@ export function HelpContent({
           {[
             ["general.palette", "Files & commands"],
             ["file.open", "Open a file"],
+            ["file.reopen", "Reopen a closed file"],
             ["file.new", "New note"],
-            ["navigation.find", "Find in this file"],
-            ["navigation.line", "Go to line in numbered views"],
+            ["navigation.find", "Find selected text"],
+            ["navigation.line", "Go to line or line:column"],
             ["view.split", "Split preview"],
           ].map(([id, label]) => (
             <div key={id}>
@@ -82,14 +83,14 @@ export function HelpContent({
           changes the draft in Editor; Indent JSON changes the display in Viewer.
         </p>
         <p>
-          Drag across text and choose Copy selection in the bottom bar. A brief message confirms the
-          copy. Click the line and column there to jump to a line. In Markdown, use Preview for
-          rendered text or Source for the original markup.
+          Select a word or phrase, then open Search to find it. Use Aa to match capitalization.
+          Large file previews always match case. Press Enter for the next match, Shift+Enter for the
+          previous one and Escape to return to the text.
         </p>
         <p>
-          In Preview, press Enter or Shift+Enter to move between Find results and Escape to select
-          the match. Open Format in Editor or Split to style Markdown. In Split, turn off Sync
-          scroll to read each pane independently.
+          Use Copy selection in the bottom bar or click the position there and type 12:4 for line
+          12, column 4. In Markdown, open Format in Editor or Split. To see line numbers and
+          Markdown symbols without editing, choose More → View raw Markdown.
         </p>
       </section>
       <section className="help-section">
