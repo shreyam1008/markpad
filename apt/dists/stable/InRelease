@@ -8,24 +8,24 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: APT repository for markpad
-Date: Mon, 21 Dec 2026 02:51:07 +0000
+Date: Wed, 30 Dec 2026 05:47:01 +0000
 MD5Sum:
- a6fce9b6a4db38ac455ac21d7af582f6              467 main/binary-amd64/Packages
- a40eb9fc158ecda3d11600a87444d7f1              358 main/binary-amd64/Packages.gz
+ 113d69547fe790f438cb1743e6245671              467 main/binary-amd64/Packages
+ 7681c420048125287e29f3282c4f91df              359 main/binary-amd64/Packages.gz
 SHA256:
- f0fe33c4e93a9e34dc9649a60ab1cdcb049b9a6673ab745e9aff5a3594bf4c61              467 main/binary-amd64/Packages
- 9a8e772c4b465a71bca0d490cc33ef0b6a6c7917a98e50c41a306d83c4f1a624              358 main/binary-amd64/Packages.gz
+ a22b18c89c35c6a57437577b3697e24b5dc244adba2822ec896ce207e81c9a5c              467 main/binary-amd64/Packages
+ 935fbbf3d02bf08571d16835c88028f09eed6ba4b470f9b432f77b6d18256f9e              359 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQGzBAEBCAAdFiEENbgN3Y03gf03gf4Yju+lBvr4FAkFAmsolBsACgkQju+lBvr4
-FAmDsQv9HuN1nj9K7kzLW4epMBQG8BhBU7lU0Ta4jApnuAlf4H3K+mhnAXl9Kdrk
-1GQrdHPFz03luWapAQ5EklchN4+m4o9y9PqID5WY/4jnhEA7zSZKU4JHIzhd3yZw
-SzqKLr99V5niWNi/0Yy3vrVVPKCe1NIq/M5Qhnp+LcNgKH4QYTKKCUDR1+GCh4x6
-Iv8cpnZ6FClruSzvp3Vo0ZuHc0bTG6xJdDieO7mrsi3zK5eYAVi1S+NcN87suaIw
-x3DH63I9+6ePFdzzTf47rrdua2X3NG0z3AVm460aP7rnx4nIP2tk8N2DdwUsZ2Jq
-GZJYTxHZuOYMbLBHDEGFBFe4teQ3UvIJqcRETiS2ooqvAu6/K1QIDZI8OOfJUJmF
-SelnDzZuuQ9DLeGsV0tFrzXO4cW6cbanBBquMjPbcG7fIE4lbYAczInSBwpihn/L
-F6eUFehONvunlBt8yVhkmonFPCZHhNIWNfS7pPw79jltjZuxjG30V3P+TTCPpx8+
-cGRdqvya
-=Vubu
+iQGzBAEBCAAdFiEENbgN3Y03gf03gf4Yju+lBvr4FAkFAms0mtUACgkQju+lBvr4
+FAmwigwApvjr0pIqG2N8xZsfZ0X760zCMA7pFUM2RH2e4BRm/+HBtnNGlxTFO3k/
+M6ZHlX4RPBPeuSi17h7jl81Cy5A3rRmn1bshpPPrVDyOjyq0EV4LGfjP0QIE8iz4
+LvSMjdL3h84dHv3N1lkIii4ZNTN/zIyFPwYuxGR31DBhENGKIpChGxNmKi3fuKo4
+TsH0TlOGX9J4Xi/piIYb5YzodGxmEaymkKVKfLOzsY37+EG+nHnsHaejZjQWIU0g
+oyWsSBxo1Sxyw+bix8nMK+fUmg1XpUf6tpyZcaKwCg8BEYGl57CQ8D0huS104hY9
+DYGiG+Ef7rPF6Q3PFvtZNAlCk/h8j8/3tqa5BOLGTbEq7AcHvHi278n9uOB4INZ1
+LIIZMyHhbB2ojcNEQjvZ/XeqjtdhrCa0ysrXx7le0aPnxEJc3gL9RtkVynjXFn3d
+T+mA/C5fSeWAQRgqwhltxVKzsB8czLz/pkv0FKACOtWlsr7YH5oHNR48iOyXgIGB
+lT1x28gX
+=H65y
 -----END PGP SIGNATURE-----

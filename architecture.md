@@ -83,6 +83,11 @@ and preview containment.
 
 ### Selection, navigation, and clipboard
 
+`components/SourceNavigation.tsx` renders the active pane's actions into
+the document bar and navigation into the status bar via React portals.
+CodeMirror updates the line and column directly on the jump field. Dragging
+a selection needs no full document conversion or application render.
+
 `workspace/source-editor.ts` provides the same selection decoration and
 position capture to editable and read-only CodeMirror panes. A directed range,
 scroll snapshot and fold set travel between compatible layouts. Open tabs retain
