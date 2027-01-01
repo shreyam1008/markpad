@@ -3,7 +3,7 @@
   "serverInfo": {
     "name": "quillpane-public-discovery",
     "title": "Quillpane public documentation",
-    "version": "0.13.4",
+    "version": "0.15.8",
     "description": "Static public resources describing the local-first Quillpane desktop application. No hosted MCP transport is available."
   },
   "publisher": { "name": "Shreyam Adhikari", "url": "https://shreyam1008.com.np/" },
