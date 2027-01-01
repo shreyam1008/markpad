@@ -16,6 +16,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.5.0"
+      - name: Verify public documentation discovery
+        run: node --test tests/site-discovery.mjs
       - name: Install build dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
