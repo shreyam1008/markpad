@@ -1,14 +1,15 @@
 (() => {
-  const context = navigator.modelContext;
+  const context = document.modelContext ?? navigator.modelContext;
   if (!context?.registerTool && !context?.provideContext) return;
 
   const origin = window.location.origin;
+  const { softwareVersion: version, downloadUrl } = JSON.parse(document.getElementById("quillpane-software").textContent);
   const tools = [
     {
       name: "get_quillpane_release",
       description: "Return the current public Quillpane release and its GitHub release URL.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      execute: () => ({ version: "0.14.4", name: "Quillpane", url: "https://github.com/shreyam1008/markpad/releases/tag/v0.14.4" })
+      execute: () => ({ version, name: "Quillpane", url: `${downloadUrl}/tag/v${version}` })
     },
     {
       name: "open_quillpane_resource",
@@ -33,10 +34,9 @@
 
   if (context.registerTool) {
     const controller = new AbortController();
-    window.addEventListener("pagehide", () => controller.abort(), { once: true });
+    window.addEventListener("pagehide", (event) => { if (!event.persisted) controller.abort(); });
     tools.forEach((tool) => {
       try { void context.registerTool(tool, { signal: controller.signal }); } catch {}
     });
-  }
-  if (context.provideContext) void context.provideContext({ tools });
+  } else if (context.provideContext) void context.provideContext({ tools });
 })();

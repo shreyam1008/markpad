@@ -45,6 +45,9 @@ download_tags = set(re.findall(r'/releases/download/([^/"]+)/', website + window
 assert download_tags == {tag}, f'Stale website download tags: {download_tags - {tag}}'
 assert f'Website downloads: {tag}' in (root / 'docs/llms.txt').read_text(encoding="utf-8")
 assert json.loads((root / 'docs/openapi.json').read_text(encoding="utf-8"))['info']['version'] == version, 'Public documentation catalog version differs from application'
+discovery = root / 'docs/.well-known'
+assert json.loads((discovery / 'status.json').read_text(encoding="utf-8"))['version'] == version, 'Public status version differs from application'
+assert json.loads((discovery / 'mcp/server-card.json').read_text(encoding="utf-8"))['serverInfo']['version'] == version, 'Public MCP card version differs from application'
 linux_metainfo = root / 'packaging/linux/io.github.markpad.metainfo.xml'
 assert ET.parse(linux_metainfo).find('releases/release').attrib['version'] == version, linux_metainfo
 flatpak = root / 'packaging/flatpak'
