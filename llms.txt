@@ -1,3 +1,11 @@
+---
+agent:
+  instructions: Search public Quillpane guides by topic. Local notes and drafts stay on the device.
+  endpoint: "https://quillpane.shreyam1008.com.np/.well-known/search?q={query}"
+  method: GET
+  documentation: https://quillpane.shreyam1008.com.np/openapi.json
+---
+
 # Quillpane
 
 > Quillpane (formerly Markpad) is a free offline Markdown editor for Windows,
@@ -11,6 +19,8 @@ Maintainer: Shreyam Adhikari — https://shreyam1008.com.np/
 
 ## Public documentation
 
+- [About Quillpane](https://quillpane.shreyam1008.com.np/): offline Markdown editor for Windows, Linux and macOS, formerly Markpad.
+- [Privacy](https://quillpane.shreyam1008.com.np/privacy): local files, draft recovery and data handling.
 - [Screenshot tour](https://quillpane.shreyam1008.com.np/#screenshots): real notes, Split, task board and calendar captures.
 - [Markdown editor for Windows](https://quillpane.shreyam1008.com.np/markdown-editor-windows/): installer, sample file, and live preview quick start.
 - [Markdown task board](https://quillpane.shreyam1008.com.np/markdown-task-board/): downloadable template, workflow columns, list, and calendar.

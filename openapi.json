@@ -7,6 +7,18 @@
   },
   "servers": [{ "url": "https://quillpane.shreyam1008.com.np" }],
   "paths": {
+    "/.well-known/search": {
+      "get": {
+        "operationId": "searchDocumentation",
+        "summary": "Find public Quillpane guides by keyword",
+        "parameters": [{ "name": "q", "in": "query", "required": true, "schema": { "type": "string", "minLength": 2, "maxLength": 128 } }],
+        "responses": {
+          "200": { "description": "Up to ten public links", "content": { "text/markdown": { "schema": { "type": "string" } } } },
+          "400": { "description": "Invalid query" },
+          "503": { "description": "Documentation unavailable" }
+        }
+      }
+    },
     "/llms.txt": { "get": { "operationId": "getLlmsIndex", "summary": "Get the agent-readable Quillpane guide", "responses": { "200": { "description": "Markdown guide", "content": { "text/markdown": { "schema": { "type": "string" } } } } } } },
     "/architecture.md": { "get": { "operationId": "getArchitecture", "summary": "Get Quillpane architecture notes", "responses": { "200": { "description": "Markdown architecture document", "content": { "text/markdown": { "schema": { "type": "string" } } } } } } },
     "/launch.md": { "get": { "operationId": "getLaunchGuide", "summary": "Get installation and launch guidance", "responses": { "200": { "description": "Markdown launch guide", "content": { "text/markdown": { "schema": { "type": "string" } } } } } } },

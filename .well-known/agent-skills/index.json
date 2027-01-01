@@ -1,5 +1,5 @@
 {
-  "$schema": "https://agentskills.io/schemas/agent-skills-discovery-0.2.0.json",
+  "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
   "name": "Quillpane agent skills",
   "description": "Public agent-readable documentation for the local-first Quillpane desktop application.",
   "publisher": {
@@ -9,9 +9,10 @@
   "skills": [
     {
       "name": "quillpane-docs",
-      "type": "documentation",
-      "description": "Read Quillpane product, release, installation, architecture, and local-file safety documentation.",
+      "type": "skill-md",
+      "description": "Read public Quillpane product, release, installation, architecture, and local-file safety documentation.",
       "url": "https://quillpane.shreyam1008.com.np/.well-known/agent-skills/quillpane-docs.md",
+      "digest": "sha256:618aa1ad456c44237bb9aa55caa1aa44f1afc6b1dcdaf8bbd6429799a56c9a77",
       "sha256": "618aa1ad456c44237bb9aa55caa1aa44f1afc6b1dcdaf8bbd6429799a56c9a77"
     }
   ]
